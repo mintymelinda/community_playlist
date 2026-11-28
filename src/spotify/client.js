@@ -1,4 +1,4 @@
-import { normalizePlaylistItem, normalizeSpotifyTrack, parseSpotifyTrackInput } from '../lib/spotify-track.js';
+import { normalizePlaylistItem, normalizeSpotifyTrack, parseSpotifyTrackInput, parseYouTubeVideoInput } from '../lib/spotify-track.js';
 
 export class SpotifyClient {
   constructor({ auth, fetchImpl = globalThis.fetch.bind(globalThis) }) {
@@ -90,17 +90,7 @@ export class SpotifyClient {
     return items;
   }
 
-  async resolveTrack(input) {
-    const parsed = parseSpotifyTrackInput(input);
-    if (parsed) {
-      const track = await this.api('/tracks/' + encodeURIComponent(parsed.id));
-      const normalized = normalizeSpotifyTrack(track);
-      if (!normalized) throw new Error('The supplied Spotify track is unavailable or unplayable.');
-      return normalized;
-    }
-
-    const query = String(input || '').trim();
-    if (!query) throw new Error('Enter a Spotify track link or a song title and artist.');
+  async searchTrack(query) {
     const result = await this.api('/search?' + new URLSearchParams({
       q: query,
       type: 'track',
@@ -115,6 +105,55 @@ export class SpotifyClient {
       .find(Boolean);
     if (!normalized) throw new Error('Spotify could not find an available track for: ' + query);
     return normalized;
+  }
+
+  async resolveYouTubeTrack(video) {
+    const params = new URLSearchParams({
+      url: video.url,
+      format: 'json'
+    });
+    const response = await this.fetch('https://www.youtube.com/oembed?' + params, {
+      method: 'GET',
+      credentials: 'omit'
+    });
+    if (!response.ok) {
+      const error = new Error('YouTube video metadata lookup failed (HTTP ' + response.status + ').');
+      error.status = response.status;
+      throw error;
+    }
+
+    const metadata = await response.json();
+    const title = String(metadata?.title || '').trim();
+    const creator = String(metadata?.author_name || '').trim();
+    if (!title) throw new Error('YouTube did not provide a title for this video.');
+    const query = [title, creator].filter(Boolean).join(' ');
+    try {
+      return await this.searchTrack(query);
+    } catch (error) {
+      // Some channels do not use the performing artist's name. If adding the
+      // channel hurts Spotify search relevance, retry against the video title.
+      if (!creator || !String(error.message || '').startsWith('Spotify could not find an available track')) {
+        throw error;
+      }
+      return this.searchTrack(title);
+    }
+  }
+
+  async resolveTrack(input) {
+    const parsed = parseSpotifyTrackInput(input);
+    if (parsed) {
+      const track = await this.api('/tracks/' + encodeURIComponent(parsed.id));
+      const normalized = normalizeSpotifyTrack(track);
+      if (!normalized) throw new Error('The supplied Spotify track is unavailable or unplayable.');
+      return normalized;
+    }
+
+    const youtubeVideo = parseYouTubeVideoInput(input);
+    if (youtubeVideo) return this.resolveYouTubeTrack(youtubeVideo);
+
+    const query = String(input || '').trim();
+    if (!query) throw new Error('Enter a Spotify track link or a song title and artist.');
+    return this.searchTrack(query);
   }
 
   skipToNext(deviceId) {
@@ -144,8 +183,25 @@ export class SpotifyClient {
 
   extractPlaylistId(uri) {
     const value = String(uri || '').trim();
-    const match = value.match(/(?:spotify:playlist:|open\.spotify\.com\/playlist\/)([A-Za-z0-9]+)/i);
-    if (!match) throw new Error('Configure playlistUri as a Spotify playlist URI or URL.');
-    return match[1];
+    const uriMatch = value.match(/^spotify:playlist:([A-Za-z0-9]+)$/i);
+    if (uriMatch) return uriMatch[1];
+
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new Error('Configure playlistUri as a Spotify playlist URI or URL.');
+    }
+    if (!['open.spotify.com', 'www.open.spotify.com'].includes(url.hostname.toLowerCase())) {
+      throw new Error('Configure playlistUri as a Spotify playlist URI or URL.');
+    }
+
+    const parts = url.pathname.split('/').filter(Boolean);
+    const offset = parts[0]?.startsWith('intl-') ? 1 : 0;
+    const id = parts[offset + 1] || '';
+    if (parts.length !== offset + 2 || parts[offset] !== 'playlist' || !/^[A-Za-z0-9]+$/.test(id)) {
+      throw new Error('Configure playlistUri as a Spotify playlist URI or URL.');
+    }
+    return id;
   }
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePlaylistItem, normalizeSpotifyTrack, parseSpotifyPlaylistInput, parseSpotifyTrackInput } from '../src/lib/spotify-track.js';
+import { normalizePlaylistItem, normalizeSpotifyTrack, parseSpotifyPlaylistInput, parseSpotifyTrackInput, parseYouTubeVideoInput } from '../src/lib/spotify-track.js';
 
 test('parses Spotify track URIs and URLs', () => {
   assert.deepEqual(parseSpotifyTrackInput('spotify:track:abc123'), { id: 'abc123', uri: 'spotify:track:abc123' });
@@ -22,6 +22,21 @@ test('parses bare Spotify track IDs and playlist IDs', () => {
     id: playlistId,
     uri: 'spotify:playlist:' + playlistId
   });
+});
+
+test('recognizes bare YouTube video IDs and common video URL formats', () => {
+  const id = 'dQw4w9WgXcQ';
+  const expected = { id, url: 'https://www.youtube.com/watch?v=' + id };
+  assert.deepEqual(parseYouTubeVideoInput(id), expected);
+  assert.deepEqual(parseYouTubeVideoInput('https://www.youtube.com/watch?v=' + id + '&feature=share'), expected);
+  assert.deepEqual(parseYouTubeVideoInput('https://youtu.be/' + id + '?si=share'), expected);
+  assert.deepEqual(parseYouTubeVideoInput('https://www.youtube.com/shorts/' + id), expected);
+  assert.deepEqual(parseYouTubeVideoInput('https://www.youtube.com/embed/' + id), expected);
+});
+
+test('rejects unsupported YouTube page links instead of treating them as search text', () => {
+  assert.throws(() => parseYouTubeVideoInput('https://www.youtube.com/channel/UC123'), /Only YouTube video IDs/);
+  assert.equal(parseYouTubeVideoInput('Song Name Artist Name'), null);
 });
 
 test('leaves text search inputs for the API resolver', () => {
