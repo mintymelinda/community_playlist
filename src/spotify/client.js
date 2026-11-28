@@ -127,7 +127,16 @@ export class SpotifyClient {
     const creator = String(metadata?.author_name || '').trim();
     if (!title) throw new Error('YouTube did not provide a title for this video.');
     const query = [title, creator].filter(Boolean).join(' ');
-    return this.searchTrack(query);
+    try {
+      return await this.searchTrack(query);
+    } catch (error) {
+      // Some channels do not use the performing artist's name. If adding the
+      // channel hurts Spotify search relevance, retry against the video title.
+      if (!creator || !String(error.message || '').startsWith('Spotify could not find an available track')) {
+        throw error;
+      }
+      return this.searchTrack(title);
+    }
   }
 
   async resolveTrack(input) {
