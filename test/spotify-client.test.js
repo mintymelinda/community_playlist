@@ -121,3 +121,36 @@ test('SpotifyClient resolves a YouTube video ID through metadata and Spotify sea
   assert.equal(track.uri, 'spotify:track:spotify-match');
   assert.equal(track.isrc, 'US1234567890');
 });
+
+
+test('SpotifyClient retries a YouTube match using only the video title when channel name hurts search', async () => {
+  const queries = [];
+  const client = new SpotifyClient({
+    auth: { getAccessToken: async () => 'access' },
+    fetchImpl: async url => {
+      if (String(url).startsWith('https://www.youtube.com/oembed?')) {
+        return Response.json({ title: 'Song Title', author_name: 'Unrelated Channel Name' });
+      }
+      const query = new URL(String(url)).searchParams.get('q');
+      queries.push(query);
+      if (queries.length === 1) return Response.json({ tracks: { items: [] } });
+      return Response.json({
+        tracks: {
+          items: [{
+            id: 'title-match',
+            uri: 'spotify:track:title-match',
+            type: 'track',
+            name: 'Song Title',
+            artists: [{ name: 'Artist' }],
+            duration_ms: 180000
+          }]
+        }
+      });
+    }
+  });
+
+  const track = await client.resolveTrack('dQw4w9WgXcQ');
+
+  assert.deepEqual(queries, ['Song Title Unrelated Channel Name', 'Song Title']);
+  assert.equal(track.uri, 'spotify:track:title-match');
+});
