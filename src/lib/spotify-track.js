@@ -1,5 +1,6 @@
 const BASE62_SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
 const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+const SPOTIFY_ID = /^[A-Za-z0-9]+$/;
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be']);
 
 export function parseSpotifyTrackInput(input) {
@@ -21,9 +22,13 @@ export function parseSpotifyTrackInput(input) {
     return null;
   }
 
-  const match = url.pathname.match(/^\\/(?:intl-[^/]+\\/)?track\\/([A-Za-z0-9]+)/i);
-  if (!match) throw new Error('Only Spotify track links are supported.');
-  return { id: match[1], uri: 'spotify:track:' + match[1] };
+  const parts = url.pathname.split('/').filter(Boolean);
+  const offset = parts[0]?.startsWith('intl-') ? 1 : 0;
+  const id = parts[offset + 1] || '';
+  if (parts.length !== offset + 2 || parts[offset] !== 'track' || !SPOTIFY_ID.test(id)) {
+    throw new Error('Only Spotify track links are supported.');
+  }
+  return { id, uri: 'spotify:track:' + id };
 }
 
 export function parseYouTubeVideoInput(input) {
@@ -49,8 +54,10 @@ export function parseYouTubeVideoInput(input) {
   } else if (url.pathname === '/watch') {
     id = url.searchParams.get('v') || '';
   } else {
-    const match = url.pathname.match(/^\\/(?:shorts|embed|live|v)\\/([^/?]+)/i);
-    id = match?.[1] || '';
+    const [kind, candidate] = url.pathname.split('/').filter(Boolean);
+    if (['shorts', 'embed', 'live', 'v'].includes(String(kind || '').toLowerCase())) {
+      id = candidate || '';
+    }
   }
 
   if (!YOUTUBE_VIDEO_ID.test(id)) {
@@ -78,9 +85,13 @@ export function parseSpotifyPlaylistInput(input) {
     return null;
   }
 
-  const match = url.pathname.match(/^\\/(?:intl-[^/]+\\/)?playlist\\/([A-Za-z0-9]+)/i);
-  if (!match) throw new Error('Configure SPOTIFY_PLAYLIST_URI as a Spotify playlist ID, URI, or URL.');
-  return { id: match[1], uri: 'spotify:playlist:' + match[1] };
+  const parts = url.pathname.split('/').filter(Boolean);
+  const offset = parts[0]?.startsWith('intl-') ? 1 : 0;
+  const id = parts[offset + 1] || '';
+  if (parts.length !== offset + 2 || parts[offset] !== 'playlist' || !SPOTIFY_ID.test(id)) {
+    throw new Error('Configure SPOTIFY_PLAYLIST_URI as a Spotify playlist ID, URI, or URL.');
+  }
+  return { id, uri: 'spotify:playlist:' + id };
 }
 
 export function normalizeSpotifyTrack(item) {
