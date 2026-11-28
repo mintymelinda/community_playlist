@@ -76,6 +76,7 @@ class CommunityPlaylistApp {
     this.debugEnabled = new URLSearchParams(location.search).get('debug') === 'true';
     this.debugQueue = Promise.resolve();
     this.lastDebugMessageAt = 0;
+    this.readyMessageSent = false;
   }
 
   async acquireControllerLock() {
@@ -152,6 +153,7 @@ class CommunityPlaylistApp {
     this.powerUp = powerUp;
 
     await this.coordinator.start();
+    await this.coordinator.assertReady();
     await this.redemptionProcessor.retryPending();
     this.eventSub = new TwitchEventSub({
       twitchAuth: this.twitchAuth,
@@ -173,6 +175,7 @@ class CommunityPlaylistApp {
     }
 
     this.started = true;
+    await this.announceReady();
     console.info('[community-playlist] Controller is running. Power-up: ' + powerUp.title + '. Playlist: ' + (this.playlistUri || 'selected from current Spotify playback'));
     this.debugChat({ event: 'controller-started', channel: this.twitchIdentity.login, broadcasterId: this.broadcasterId, powerUpId: powerUp.id, eventSubSessionId: this.eventSub.sessionId, debug: this.debugEnabled });
     return this.status();
@@ -208,10 +211,23 @@ class CommunityPlaylistApp {
     }
   }
 
+  async announceReady() {
+    if (this.readyMessageSent || !this.twitchIdentity?.user_id) return;
+    // This one startup announcement is intentionally sent even when debug is
+    // disabled. All other diagnostic chat output remains debug-only.
+    this.readyMessageSent = true;
+    await this.sendChatMessage('Song request bot Connected and ready for requests', 'readiness');
+  }
+
   debugChat(details) {
-    if (!this.debugEnabled || !this.twitchIdentity?.user_id) return Promise.resolve();
+    if (!this.debugEnabled) return Promise.resolve();
     const text = '[CP debug] ' + (typeof details === 'string' ? details : JSON.stringify(details));
     const message = text.length > 450 ? text.slice(0, 447) + '...' : text;
+    return this.sendChatMessage(message, 'diagnostics');
+  }
+
+  sendChatMessage(message, purpose) {
+    if (!this.twitchIdentity?.user_id) return Promise.resolve();
     this.debugQueue = this.debugQueue.catch(() => {}).then(async () => {
       const wait = Math.max(0, 1100 - (Date.now() - this.lastDebugMessageAt));
       if (wait) await new Promise(resolve => setTimeout(resolve, wait));
@@ -220,8 +236,8 @@ class CommunityPlaylistApp {
         body: { broadcaster_id: this.broadcasterId, sender_id: this.twitchIdentity.user_id, message }
       });
       this.lastDebugMessageAt = Date.now();
-      if (result.data?.[0]?.is_sent === false) throw new Error(result.data[0].drop_reason?.message || 'Twitch did not send the debug message.');
-    }).catch(error => console.warn('[community-playlist] Could not send Twitch chat diagnostics.', error));
+      if (result.data?.[0]?.is_sent === false) throw new Error(result.data[0].drop_reason?.message || 'Twitch did not send the chat message.');
+    }).catch(error => console.warn('[community-playlist] Could not send Twitch chat ' + purpose + ' message.', error));
     return this.debugQueue;
   }
 

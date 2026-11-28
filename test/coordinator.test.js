@@ -61,6 +61,38 @@ class FakeSpotify {
   }
 }
 
+function createCoordinatorWithSpotify() {
+  const spotify = new FakeSpotify();
+  const store = new QueueStore(new MemoryStorage());
+  const timers = { setInterval: () => 1, clearInterval: () => {} };
+  const logger = { info() {}, warn() {}, error() {} };
+  const coordinator = new PlaybackCoordinator({
+    spotify, store, playlistUri, playlistId: 'playlist1', deviceId, timers, logger
+  });
+  return { coordinator, spotify, store };
+}
+
+test('assertReady requires an active player and a loaded playlist', async () => {
+  const { coordinator, spotify } = createCoordinatorWithSpotify();
+  const ready = await coordinator.assertReady();
+  assert.deepEqual(ready, {
+    deviceId,
+    playlistId: 'playlist1',
+    playlistTrackCount: tracks.length
+  });
+
+  spotify.current.device.id = 'wrong-device';
+  await assert.rejects(coordinator.assertReady(), /different device/);
+
+  spotify.current.device.id = deviceId;
+  spotify.current.is_playing = false;
+  await assert.rejects(coordinator.assertReady(), /Start the Spotify playlist/);
+
+  spotify.current.is_playing = true;
+  spotify.getPlaylistItems = async () => [];
+  await assert.rejects(coordinator.assertReady(), /loaded no tracks/);
+});
+
 function createCoordinator(options = {}) {
   const { autoAdvanceToNextTrack = true, ...coordinatorOptions } = options;
   const spotify = new FakeSpotify();

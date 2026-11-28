@@ -55,6 +55,56 @@ export class PlaybackCoordinator {
     }, this.pollIntervalMs);
   }
 
+  async assertReady() {
+    const state = this.store.get();
+    const playback = await this.spotify.getPlaybackState();
+    if (!playback?.device?.id) {
+      throw new Error('Spotify has not found an active Connect player. Start playback on the intended device before accepting requests.');
+    }
+
+    if (!playback.is_playing) {
+      throw new Error('Start the Spotify playlist on the active Connect device before accepting requests.');
+    }
+
+    const expectedDeviceId = state.snapshot?.deviceId || this.configuredDeviceId || playback.device.id;
+    if (playback.device.id !== expectedDeviceId) {
+      throw new Error('Spotify playback is active on a different device than the controller is configured to use.');
+    }
+
+    const playlistId = this.playlistId || playlistIdFromUri(state.snapshot?.playlistUri) || playlistIdFromUri(playback.context?.uri);
+    if (playlistId && !this.playlistId) {
+      this.playlistId = playlistId;
+      this.playlistUri = 'spotify:playlist:' + playlistId;
+    }
+    if (!playlistId) {
+      throw new Error('No Spotify playlist is loaded. Start the playlist you want to return to after viewer requests.');
+    }
+
+    const playlistTracks = await this.spotify.getPlaylistItems(playlistId);
+    if (!Array.isArray(playlistTracks) || playlistTracks.length === 0) {
+      throw new Error('The Spotify playlist loaded no tracks and is not ready to receive requests.');
+    }
+
+    if (!state.snapshot) {
+      if (!this.matchesPlaylistContext(playback)) {
+        throw new Error('The active Spotify player is not playing the configured playlist.');
+      }
+      if (playback.repeat_state !== 'off') {
+        throw new Error('Turn Spotify repeat off before using viewer requests.');
+      }
+      const currentUri = trackUri(playback);
+      if (!currentUri) throw new Error('Spotify did not report the current playlist track.');
+      const currentTrackIsLoaded = playlistTracks.some(item =>
+        (item?.linked_from?.uri || item?.uri) === currentUri
+      );
+      if (!currentTrackIsLoaded) {
+        throw new Error('The active Spotify track was not found in the loaded playlist.');
+      }
+    }
+
+    return { deviceId: expectedDeviceId, playlistId, playlistTrackCount: playlistTracks.length };
+  }
+
   stop() {
     this.started = false;
     if (this.pollTimer !== null) this.timers.clearInterval(this.pollTimer);
