@@ -1,13 +1,37 @@
 services:
-  community-playlist-auth:
+  auth-blue:
     build: .
-    container_name: community-playlist-auth
+    image: community-playlist-auth:blue
+    container_name: community-playlist-auth-blue
     restart: unless-stopped
     env_file:
       - .env
     volumes:
       - community-playlist-auth-data:/data
+    expose:
+      - "3000"
+
+  auth-green:
+    build: .
+    image: community-playlist-auth:green
+    container_name: community-playlist-auth-green
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - community-playlist-auth-data:/data
+    expose:
+      - "3000"
+
+  proxy:
+    image: nginx:stable-alpine
+    container_name: community-playlist-proxy
+    restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "3000:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy:/etc/nginx/deploy:ro
+
 volumes:
   community-playlist-auth-data:
