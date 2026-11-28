@@ -67,7 +67,7 @@ function createCoordinatorWithSpotify() {
   const timers = { setInterval: () => 1, clearInterval: () => {} };
   const logger = { info() {}, warn() {}, error() {} };
   const coordinator = new PlaybackCoordinator({
-    spotify, store, playlistUri, playlistId: 'playlist1', timers, logger
+    spotify, store, playlistUri, playlistId: 'playlist1', deviceId, timers, logger
   });
   return { coordinator, spotify, store };
 }
