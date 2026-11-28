@@ -4,10 +4,20 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' https://id.twitch.tv https://api.twitch.tv https://accounts.spotify.com https://api.spotify.com wss://eventsub.wss.twitch.tv; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://id.twitch.tv https://api.twitch.tv https://accounts.spotify.com https://api.spotify.com wss://eventsub.wss.twitch.tv; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
     <title>Minty's Easy Song Requests</title>
+    <link rel="stylesheet" href="./setup-required.css">
   </head>
   <body>
+    <main id="setup-required">
+      <h1>OBS setup required</h1>
+      <p>This page is the song-request controller, not the setup page.</p>
+      <p>To connect your Twitch and Spotify accounts, visit
+        <a href="https://spotify.bigstorageparty.synology.me/">Minty's Easy Song Requests setup</a>.
+      </p>
+      <p>After completing setup, copy the private OBS Browser Source URL from the completion page and use that URL in OBS.</p>
+      <p>If you have already completed setup, return to the completion page and copy the OBS URL again. Do not remove anything after the <code>#</code> in that URL.</p>
+    </main>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

@@ -33,6 +33,7 @@ jobs:
           mkdir -p dist
           cp site/index.html dist/index.html
           cp site/overlay.html dist/overlay.html
+          cp site/setup-required.css dist/setup-required.css
           cp -R src dist/src
       - uses: actions/upload-pages-artifact@v3
         with:

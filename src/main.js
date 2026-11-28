@@ -291,15 +291,27 @@ function readProvisionedConfig() {
 async function bootstrap() {
   let config = readProvisionedConfig();
   if (!config) {
+    // Check the optional local module before importing it. A missing module on
+    // GitHub Pages resolves to an HTML 404 document and causes a MIME warning.
+    const localConfigUrl = new URL('../config.local.js', import.meta.url);
     try {
-      const configModule = await import('../config.local.js');
-      config = configModule.default || configModule;
-    } catch {
-      console.error('[community-playlist] No provisioned OBS configuration or config.local.js was found.');
-      return;
+      const response = await fetch(localConfigUrl, { cache: 'no-store' });
+      const contentType = response.headers.get('content-type') || '';
+      if (response.ok && /(?:java|ecma)script/i.test(contentType)) {
+        const configModule = await import(localConfigUrl.href);
+        config = configModule.default || configModule;
+      }
+    } catch (error) {
+      console.warn('[community-playlist] Could not load optional config.local.js:', error);
     }
   }
 
+  if (!config) {
+    console.info('[community-playlist] No OBS provisioning fragment or saved configuration found. Showing setup instructions.');
+    return;
+  }
+
+  document.getElementById('setup-required')?.remove();
   const app = new CommunityPlaylistApp(config);
   globalThis.communityPlaylist = {
     start: () => app.start().catch(error => {

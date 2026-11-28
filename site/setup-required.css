@@ -1,0 +1,21 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.55;
+}
+body {
+  box-sizing: border-box;
+  display: grid;
+  min-height: 100vh;
+  margin: 0;
+  padding: 2rem 1.25rem;
+  place-items: center;
+}
+main {
+  width: min(100%, 34rem);
+  padding: 1.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.75rem;
+}
+h1 { margin-top: 0; font-size: 1.4rem; }
+a { font-weight: 650; }
