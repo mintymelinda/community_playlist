@@ -9,7 +9,15 @@ The first migration can cause one short interruption while the existing applicat
 1. Back up the existing `community-playlist-auth-data` Docker volume before changing the deployment.
 2. Keep the existing `.env` file in this directory. It remains the source of OAuth configuration.
 3. Copy the updated repository files to the NAS, including `docker-compose.yml` and the `deploy/` directory.
-4. From the existing deployment directory, run `docker-compose down` to remove the old container and network and release port 3002. This deliberately causes the one-time interruption. Do **not** add `-v`; the existing authorization volume must be retained.
+4. From the existing deployment directory, run `docker-compose down --remove-orphans`. The old service is no longer present in the new Compose file, so it is an orphan; the `--remove-orphans` flag is required to stop and remove that old container and release host port 3002. This deliberately causes the one-time interruption. Do **not** add `-v`; the existing authorization volume must be retained.
+
+   If you already attempted to start the new slots and Compose reports `community-playlist-auth` as an orphan while the proxy fails to bind port 3002, remove that specific old container explicitly:
+   ```sh
+   docker stop community-playlist-auth
+   docker rm community-playlist-auth
+   docker-compose up -d proxy
+   ```
+   The last command starts the stable proxy after the old container releases the port. These commands do not remove the named data volume.
 5. Start the initial blue slot and proxy:
    ```sh
    docker-compose up -d auth-blue proxy
