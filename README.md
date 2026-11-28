@@ -46,7 +46,3 @@ Use of this service is at your own risk. Nothing in this README is legal advice 
 ## Thanks
 
 Special thanks to **[@Vinny_Vega](https://github.com/Vinny_Vega)** for E2E/integration testing.
-
-## Self-hosted deployment
-
-For the Synology Docker deployment, see [the blue-green update guide](deploy/README.md). It keeps the existing NAS port 3002 published by a stable local reverse proxy while the inactive application container is rebuilt and health-checked, then switches traffic and retires the previous container. The one-time migration requires stopping the old container, but the Synology reverse-proxy destination remains unchanged.
