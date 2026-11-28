@@ -47,8 +47,10 @@ The previous slot's image is retained. Run `sh deploy/rollback.sh` to start that
 
 - The stable Nginx proxy owns the existing published host port 3002 and remains running during normal application updates.
 - Blue and green expose application port 3000 only on the Docker network; neither publishes a host port.
+- Nginx uses Docker's embedded DNS resolver (`127.0.0.11`) and dynamic upstream `resolve` support. Container IP changes are refreshed every 10 seconds rather than leaving Nginx pinned to the address resolved when it started.
+- Dynamic upstream resolution requires Nginx **1.27.3 or newer**. The repository's `nginx:stable-alpine` image satisfies this requirement; check the running proxy with `docker-compose exec proxy nginx -v`.
 - The app exposes `/healthz` for readiness checks.
-- Signup/OAuth sessions are saved in the existing encrypted authorization vault, so a replacement container can restore sessions across restarts.
 - The old container receives SIGTERM only after the proxy reload; the Node server stops accepting new connections and lets in-flight requests finish.
+- Signup/OAuth sessions are saved in the existing encrypted authorization vault, so a replacement container can restore sessions across restarts.
 - The two application slots share the existing data volume. The update script sends public traffic to only one slot at a time. Do not manually expose both application containers or run two update scripts concurrently.
 - This is zero-downtime for the domain's HTTP entry point during normal updates, but it cannot make external OAuth providers or clients immune to their own network failures. The one-time proxy migration is the only planned interruption.
