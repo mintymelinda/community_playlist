@@ -62,12 +62,20 @@ export class PlaybackCoordinator {
       throw new Error('Spotify has not found an active Connect player. Start playback on the intended device before accepting requests.');
     }
 
+    if (!playback.is_playing) {
+      throw new Error('Start the Spotify playlist on the active Connect device before accepting requests.');
+    }
+
     const expectedDeviceId = state.snapshot?.deviceId || this.configuredDeviceId || playback.device.id;
     if (playback.device.id !== expectedDeviceId) {
       throw new Error('Spotify playback is active on a different device than the controller is configured to use.');
     }
 
-    const playlistId = this.playlistId || playlistIdFromUri(state.snapshot?.playlistUri);
+    const playlistId = this.playlistId || playlistIdFromUri(state.snapshot?.playlistUri) || playlistIdFromUri(playback.context?.uri);
+    if (playlistId && !this.playlistId) {
+      this.playlistId = playlistId;
+      this.playlistUri = 'spotify:playlist:' + playlistId;
+    }
     if (!playlistId) {
       throw new Error('No Spotify playlist is loaded. Start the playlist you want to return to after viewer requests.');
     }
@@ -78,9 +86,6 @@ export class PlaybackCoordinator {
     }
 
     if (!state.snapshot) {
-      if (!playback.is_playing) {
-        throw new Error('Start the Spotify playlist on the active Connect device before accepting requests.');
-      }
       if (!this.matchesPlaylistContext(playback)) {
         throw new Error('The active Spotify player is not playing the configured playlist.');
       }
