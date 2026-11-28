@@ -9,7 +9,7 @@ The first migration can cause one short interruption while the existing containe
 1. Back up the existing `community-playlist-auth-data` Docker volume before changing the deployment.
 2. Keep the existing `.env` file in this directory. It remains the source of OAuth configuration.
 3. Copy the updated repository files to the NAS, including `docker-compose.yml` and the `deploy/` directory.
-4. Stop the old Compose application so its port 3000 mapping is released. Do not remove its data volume.
+4. From the existing deployment directory, run `docker-compose down` to remove the old container and network and release port 3000. This deliberately causes the one-time interruption. Do **not** add `-v`; the existing authorization volume must be retained.
 5. Start the initial blue slot and proxy:
    ```sh
    docker-compose up -d auth-blue proxy
@@ -33,15 +33,7 @@ Run the script again for the next update; it alternates blue and green automatic
 
 ## Rollback
 
-The previous slot is stopped but its image is retained. To switch back, edit `deploy/active-upstream.conf` to point to the previous slot, then run:
-
-```sh
-docker-compose up -d auth-blue   # or auth-green, whichever is the previous slot
-docker-compose exec -T proxy nginx -t
-docker-compose exec -T proxy nginx -s reload
-```
-
-Only stop the currently active slot after confirming the rollback is serving correctly.
+The previous slot's image is retained. Run `sh deploy/rollback.sh` to start that slot, wait for its health check, switch the proxy, and stop the current slot. The script does not rebuild the previous image.
 
 ## Runtime behavior and limits
 

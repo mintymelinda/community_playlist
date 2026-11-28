@@ -24,7 +24,7 @@ services:
       - "3000"
 
   proxy:
-    image: nginx:1.27-alpine
+    image: nginx:stable-alpine
     container_name: community-playlist-proxy
     restart: unless-stopped
     ports:

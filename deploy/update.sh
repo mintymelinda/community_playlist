@@ -13,7 +13,8 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   exit 1
 fi
 cleanup() { rmdir "$LOCK_DIR" 2>/dev/null || true; }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 if grep -q 'server auth-blue:3000;' "$ACTIVE_FILE"; then
   active=auth-blue
