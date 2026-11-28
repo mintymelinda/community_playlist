@@ -174,8 +174,25 @@ export class SpotifyClient {
 
   extractPlaylistId(uri) {
     const value = String(uri || '').trim();
-    const match = value.match(/(?:spotify:playlist:|open\\.spotify\\.com\\/playlist\\/)([A-Za-z0-9]+)/i);
-    if (!match) throw new Error('Configure playlistUri as a Spotify playlist URI or URL.');
-    return match[1];
+    const uriMatch = value.match(/^spotify:playlist:([A-Za-z0-9]+)$/i);
+    if (uriMatch) return uriMatch[1];
+
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new Error('Configure playlistUri as a Spotify playlist URI or URL.');
+    }
+    if (!['open.spotify.com', 'www.open.spotify.com'].includes(url.hostname.toLowerCase())) {
+      throw new Error('Configure playlistUri as a Spotify playlist URI or URL.');
+    }
+
+    const parts = url.pathname.split('/').filter(Boolean);
+    const offset = parts[0]?.startsWith('intl-') ? 1 : 0;
+    const id = parts[offset + 1] || '';
+    if (parts.length !== offset + 2 || parts[offset] !== 'playlist' || !/^[A-Za-z0-9]+$/.test(id)) {
+      throw new Error('Configure playlistUri as a Spotify playlist URI or URL.');
+    }
+    return id;
   }
 }
