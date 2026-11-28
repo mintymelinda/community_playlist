@@ -12,6 +12,8 @@ Community Playlist lets viewers request songs through Twitch Custom Power-ups an
 
 Start the Spotify playlist you want to use on an available Spotify Connect device before accepting requests. When a viewer redeems the selected Power-up with a song request, Community Playlist looks up the requested track and plays it. Requests are handled in the order received. When the request queue is empty, playback returns to the playlist.
 
+Song requests can be a Spotify track link, URI, or ID; a YouTube video link or 11-character video ID; or a song title and artist. For YouTube input, Community Playlist reads the video's public title and channel name, then searches Spotify for a playable matching track. It does not play or stream the YouTube video.
+
 The OBS Browser Source is intentionally invisible; it runs the controller in the background. The Spotify account handles audio playback.
 
 ## What you need
