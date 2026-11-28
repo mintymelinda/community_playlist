@@ -16,7 +16,7 @@ cleanup() { rmdir "$LOCK_DIR" 2>/dev/null || true; }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-if grep -q 'server auth-blue:3000;' "$ACTIVE_FILE"; then
+if grep -q 'auth-blue:3000' "$ACTIVE_FILE"; then
   active=auth-blue
   target=auth-green
 else
@@ -45,7 +45,8 @@ tmp="$ACTIVE_FILE.next"
 cp "$ACTIVE_FILE" "$backup"
 cat > "$tmp" <<EOF
 upstream auth_backend {
-    server $target:3000;
+    zone auth_backend 64k;
+    server $target:3000 resolve;
 }
 EOF
 mv "$tmp" "$ACTIVE_FILE"
