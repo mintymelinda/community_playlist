@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          PACKAGE_DIR="community-playlist-${TAG}"
+          PACKAGE_DIR="mintys-easy-song-requests-${TAG}"
           STAGING="dist/${PACKAGE_DIR}"
           mkdir -p "$STAGING"
           cp README.md Dockerfile docker-compose.yml .dockerignore .env.example package.json "$STAGING/"
@@ -55,13 +55,13 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          PACKAGE_DIR="community-playlist-${TAG}"
+          PACKAGE_DIR="mintys-easy-song-requests-${TAG}"
           ARGS=(
             release create "$TAG"
             "dist/${PACKAGE_DIR}.zip"
             "dist/${PACKAGE_DIR}.zip.sha256"
             --verify-tag
-            --title "Community Playlist ${TAG}"
+            --title "Minty's Easy Song Requests ${TAG}"
             --generate-notes
           )
           if [[ "$TAG" == *-* ]]; then
