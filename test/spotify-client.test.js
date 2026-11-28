@@ -52,7 +52,6 @@ test('SpotifyClient rejects unsupported repeat modes before making a request', a
   assert.equal(called, false);
 });
 
-
 test('SpotifyClient resolves a playable track URI to its recording ISRC', async () => {
   let requestedUrl;
   const client = new SpotifyClient({
@@ -76,4 +75,49 @@ test('SpotifyClient resolves a playable track URI to its recording ISRC', async 
   assert.equal(requestedUrl, 'https://api.spotify.com/v1/tracks/4EISOJDYezvr8UtIeOy3sj');
   assert.equal(track.uri, 'spotify:track:4EISOJDYezvr8UtIeOy3sj');
   assert.equal(track.isrc, 'QZVFR2301719');
+});
+
+test('SpotifyClient resolves a YouTube video ID through metadata and Spotify search', async () => {
+  const requests = [];
+  const client = new SpotifyClient({
+    auth: { getAccessToken: async () => 'access' },
+    fetchImpl: async (url, options) => {
+      requests.push({ url: String(url), options });
+      if (String(url).startsWith('https://www.youtube.com/oembed?')) {
+        return Response.json({ title: 'Song Title (Official Video)', author_name: 'Artist Channel' });
+      }
+      return Response.json({
+        tracks: {
+          items: [
+            { id: 'unavailable', uri: 'spotify:track:unavailable', type: 'track', is_playable: false },
+            {
+              id: 'spotify-match',
+              uri: 'spotify:track:spotify-match',
+              type: 'track',
+              name: 'Song Title',
+              artists: [{ name: 'Artist' }],
+              duration_ms: 185000,
+              external_ids: { isrc: 'US1234567890' }
+            }
+          ]
+        }
+      });
+    }
+  });
+
+  const track = await client.resolveTrack('dQw4w9WgXcQ');
+
+  assert.equal(requests.length, 2);
+  const youtubeRequest = new URL(requests[0].url);
+  assert.equal(youtubeRequest.origin, 'https://www.youtube.com');
+  assert.equal(youtubeRequest.pathname, '/oembed');
+  assert.equal(youtubeRequest.searchParams.get('url'), 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(requests[0].options.credentials, 'omit');
+  const spotifyRequest = new URL(requests[1].url);
+  assert.equal(spotifyRequest.origin, 'https://api.spotify.com');
+  assert.equal(spotifyRequest.pathname, '/v1/search');
+  assert.equal(spotifyRequest.searchParams.get('q'), 'Song Title (Official Video) Artist Channel');
+  assert.equal(spotifyRequest.searchParams.get('type'), 'track');
+  assert.equal(track.uri, 'spotify:track:spotify-match');
+  assert.equal(track.isrc, 'US1234567890');
 });
