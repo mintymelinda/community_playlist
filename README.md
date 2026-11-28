@@ -20,7 +20,7 @@ The OBS Browser Source is intentionally invisible; it runs the controller in the
 
 - A Twitch channel eligible to use Custom Power-ups (Twitch currently makes these available to Partners and Affiliates).
 - An enabled, in-stock Custom Power-up that accepts viewer text.
-- A Spotify Premium account with access to the playlist you want to play.
+- A Spotify Premium account with access to the playlist you want to use.
 - OBS, with the generated URL added as a Browser Source.
 - A Spotify Connect device available to play music.
 
@@ -47,7 +47,6 @@ Use of this service is at your own risk. Nothing in this README is legal advice 
 
 Special thanks to **[@Vinny_Vega](https://github.com/Vinny_Vega)** for E2E/integration testing.
 
-
 ## Self-hosted deployment
 
-For the Synology Docker deployment, see [the blue-green update guide](deploy/README.md). It keeps a local reverse proxy running while the inactive application container is rebuilt and health-checked, then switches traffic and retires the previous container. The first migration requires changing the NAS reverse-proxy destination to the stable local proxy port described in that guide.
+For the Synology Docker deployment, see [the blue-green update guide](deploy/README.md). It keeps the existing NAS port 3002 published by a stable local reverse proxy while the inactive application container is rebuilt and health-checked, then switches traffic and retires the previous container. The one-time migration requires stopping the old container, but the Synology reverse-proxy destination remains unchanged.
