@@ -47,7 +47,7 @@ The previous slot's image is retained. Run `sh deploy/rollback.sh` to start that
 
 - The stable Nginx proxy owns the existing published host port 3002 and remains running during normal application updates.
 - Blue and green expose application port 3000 only on the Docker network; neither publishes a host port.
-- Nginx uses Docker's embedded DNS resolver (`127.0.0.11`) and dynamic upstream `resolve` support. Container IP changes are refreshed every 10 seconds rather than leaving Nginx pinned to the address resolved when it started.
+- Each generated upstream block declares Docker's embedded DNS resolver (`127.0.0.11`) directly inside the upstream. This is required for Nginx's upstream `resolve` parameter; container IP changes are refreshed every 10 seconds.
 - Dynamic upstream resolution requires Nginx **1.27.3 or newer**. The repository's `nginx:stable-alpine` image satisfies this requirement; check the running proxy with `docker-compose exec proxy nginx -v`.
 - The app exposes `/healthz` for readiness checks.
 - The old container receives SIGTERM only after the proxy reload; the Node server stops accepting new connections and lets in-flight requests finish.
