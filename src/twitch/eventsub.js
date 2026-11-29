@@ -228,6 +228,14 @@ export class TwitchEventSub {
     this.logger.info('[community-playlist] Twitch redemption and chat subscriptions enabled.');
   }
 
+  async emitDebug(details) {
+    try {
+      await this.onDebug(details);
+    } catch (error) {
+      this.logger.warn('[community-playlist] Could not emit EventSub diagnostics.', error);
+    }
+  }
+
   async handleNotification(message) {
     const event = message.payload?.event;
     const type = message.payload?.subscription?.type;
@@ -246,20 +254,36 @@ export class TwitchEventSub {
       if (String(event?.chatter_user_id || '') === String(this.broadcasterId) && messageText.startsWith('[CP debug]')) return;
       const command = isSkipCommand(event);
       const authorized = isAuthorizedSkip(event, this.broadcasterId);
-      this.onDebug({ event: 'chat-message-received', broadcasterId: event?.broadcaster_user_id || null, chatterId: event?.chatter_user_id || null, chatter: event?.chatter_user_login || event?.chatter_user_name || null, text: String(event?.message?.text || '').slice(0, 120), badges: (event?.badges || []).map(badge => badge.set_id), isSkipCommand: command, isAuthorized: authorized });
+      await this.emitDebug({ event: 'chat-message-received', broadcasterId: event?.broadcaster_user_id || null, chatterId: event?.chatter_user_id || null, chatter: event?.chatter_user_login || event?.chatter_user_name || null, text: String(event?.message?.text || '').slice(0, 120), badges: (event?.badges || []).map(badge => badge.set_id), isSkipCommand: command, isAuthorized: authorized });
+      if (command) {
+        await this.emitDebug({
+          event: 'skip-command-observed',
+          messageId: messageId || event?.message_id || null,
+          chatter: event?.chatter_user_login || event?.chatter_user_name || null,
+          chatterId: event?.chatter_user_id || null,
+          broadcasterId: event?.broadcaster_user_id || null,
+          badges: (event?.badges || []).map(badge => badge.set_id),
+          authorized
+        });
+      }
       if (!command) return;
       if (!authorized) {
         this.logger.warn('[community-playlist] Ignored unauthorized !skip command.', { broadcasterId: event?.broadcaster_user_id || null, expectedBroadcasterId: this.broadcasterId, chatterId: event?.chatter_user_id || null, badges: (event?.badges || []).map(badge => badge.set_id) });
-        this.onDebug({ event: 'skip-command-rejected', reason: 'sender is not broadcaster or moderator' });
+        await this.emitDebug({ event: 'skip-command-rejected', reason: 'sender is not broadcaster or moderator', chatterId: event?.chatter_user_id || null, badges: (event?.badges || []).map(badge => badge.set_id) });
         return;
       }
       if (!this.store.rememberMessage(messageId || event.message_id)) {
-        this.onDebug({ event: 'skip-command-duplicate', messageId: messageId || event.message_id || null });
+        await this.emitDebug({ event: 'skip-command-duplicate', messageId: messageId || event.message_id || null });
         return;
       }
       this.logger.info('[community-playlist] Authorized !skip command received.', { chatter: event.chatter_user_login || event.chatter_user_name || null, chatterId: event.chatter_user_id, broadcasterId: event.broadcaster_user_id });
-      this.onDebug({ event: 'skip-command-authorized', chatter: event.chatter_user_login || event.chatter_user_name || null });
-      await this.onChatCommand({ command: 'skip', user: event.chatter_user_name || event.chatter_user_login });
+      await this.emitDebug({ event: 'skip-command-authorized', chatter: event.chatter_user_login || event.chatter_user_name || null });
+      try {
+        await this.onChatCommand({ command: 'skip', user: event.chatter_user_name || event.chatter_user_login });
+      } catch (error) {
+        await this.emitDebug({ event: 'skip-command-handler-failed', error: error.message });
+        throw error;
+      }
     }
   }
 
