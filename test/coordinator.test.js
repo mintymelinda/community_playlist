@@ -125,7 +125,7 @@ test('assertReady requires an active player and a loaded playlist', async () => 
 
   spotify.current.device.id = deviceId;
   spotify.current.is_playing = false;
-  await assert.rejects(coordinator.assertReady(), /Start the Spotify playlist/);
+  await assert.rejects(coordinator.assertReady(), /Start the playlist/);
 
   spotify.current.is_playing = true;
   spotify.getPlaylistItems = async () => [];
