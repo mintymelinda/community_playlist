@@ -20,9 +20,11 @@ async function postForm(url, values, fetchImpl) {
 }
 
 export class TwitchAuth {
-  constructor({ clientId, clientSecret = '', scopes, tokenStore, fetchImpl = globalThis.fetch.bind(globalThis), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), onDeviceCode = info => console.info('[community-playlist] Twitch authorization required:', info) }) {
+  constructor({ clientId, clientSecret = '', refreshEndpoint = '', refreshCredential = '', scopes, tokenStore, fetchImpl = globalThis.fetch.bind(globalThis), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), onDeviceCode = info => console.info('[community-playlist] Twitch authorization required:', info) }) {
     this.clientId = clientId;
     this.clientSecret = String(clientSecret || '').trim();
+    this.refreshEndpoint = String(refreshEndpoint || '').trim();
+    this.refreshCredential = String(refreshCredential || '').trim();
     this.scopes = scopes;
     this.tokenStore = tokenStore;
     this.fetch = fetchImpl;
@@ -99,12 +101,27 @@ export class TwitchAuth {
       }
 
       try {
-        const token = await postForm(TWITCH_TOKEN_URL, {
-          client_id: this.clientId,
-          grant_type: 'refresh_token',
-          refresh_token: this.session.refreshToken,
-          ...(this.clientSecret ? { client_secret: this.clientSecret } : {})
-        }, this.fetch);
+        let token;
+        if (this.refreshEndpoint && this.refreshCredential) {
+          const response = await this.fetch(this.refreshEndpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: 'Bearer ' + this.refreshCredential
+            },
+            body: JSON.stringify({})
+          });
+          const body = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(body.error || 'Twitch refresh service failed (HTTP ' + response.status + ').');
+          token = body;
+        } else {
+          token = await postForm(TWITCH_TOKEN_URL, {
+            client_id: this.clientId,
+            grant_type: 'refresh_token',
+            refresh_token: this.session.refreshToken,
+            ...(this.clientSecret ? { client_secret: this.clientSecret } : {})
+          }, this.fetch);
+        }
         this.acceptToken(token);
         return this.session.accessToken;
       } catch (error) {
