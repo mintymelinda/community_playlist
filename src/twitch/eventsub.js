@@ -43,6 +43,7 @@ export class TwitchEventSub {
     this.keepaliveTimer = null;
     this.reconnectAttempts = 0;
     this.lastMessageAt = 0;
+    this.connectionWarningSent = false;
   }
 
   async discoverPowerUp(configuredId) {
@@ -109,6 +110,10 @@ export class TwitchEventSub {
         }
         this.socket = socket;
         this.sessionId = sessionId;
+        if (this.connectionWarningSent) {
+          this.onDebug({ event: 'eventsub-connection-restored', sessionId });
+          this.connectionWarningSent = false;
+        }
         if (oldSocket && oldSocket !== socket && oldSocket.readyState < 2) {
           oldSocket.close(1000, migrating ? 'Session migrated' : 'Replaced after reconnect');
         }
@@ -130,6 +135,7 @@ export class TwitchEventSub {
           this.oldSocket = socket;
           this.openSocket(reconnectUrl, true).catch(error => {
             this.logger.warn('[community-playlist] EventSub migration failed.', error);
+            this.onDebug({ event: 'eventsub-migration-failed', error: error.message });
             this.scheduleReconnect();
           });
         }
@@ -137,7 +143,9 @@ export class TwitchEventSub {
       }
 
       if (type === 'revocation') {
-        this.logger.error('[community-playlist] Twitch revoked an EventSub subscription:', message.payload?.subscription?.status);
+        const status = message.payload?.subscription?.status || 'unknown';
+        this.logger.error('[community-playlist] Twitch revoked an EventSub subscription:', status);
+        this.onDebug({ event: 'eventsub-subscription-revoked', status, subscriptionType: message.payload?.subscription?.type || null });
         return;
       }
 
@@ -255,12 +263,17 @@ export class TwitchEventSub {
     this.reconnectAttempts += 1;
     const wait = Math.min(30000, 1000 * (2 ** Math.min(this.reconnectAttempts, 5)));
     this.logger.warn('[community-playlist] Reconnecting Twitch EventSub in ' + wait + 'ms.');
+    if (!this.connectionWarningSent) {
+      this.connectionWarningSent = true;
+      this.onDebug({ event: 'eventsub-connection-lost', reconnectAttempt: this.reconnectAttempts, reconnectInMs: wait });
+    }
     this.reconnectTimer = this.timers.setTimeout(async () => {
       this.reconnectTimer = null;
       try {
         await this.openSocket(EVENTSUB_URL, false);
       } catch (error) {
         this.logger.warn('[community-playlist] Twitch EventSub reconnect failed.', error);
+        this.onDebug({ event: 'eventsub-reconnect-failed', error: error.message, reconnectAttempt: this.reconnectAttempts });
         this.scheduleReconnect();
       }
     }, wait);
