@@ -199,6 +199,21 @@ test('does not start a background reconnect when the initial EventSub connection
   env.eventSub.stop();
 });
 
+
+test('reports every stage of a received !skip command in order', async () => {
+  const env = createEventSub();
+  await connect(env.eventSub);
+  const observed = chatNotification(broadcasterId, broadcasterId, 'skip-debug-order');
+  await env.eventSub.handleNotification(observed);
+
+  const events = env.debugEvents.map(item => item.event);
+  assert.ok(events.indexOf('chat-message-received') >= 0);
+  assert.ok(events.indexOf('skip-command-observed') > events.indexOf('chat-message-received'));
+  assert.ok(events.indexOf('skip-command-authorized') > events.indexOf('skip-command-observed'));
+  assert.equal(env.commands.length, 1);
+  env.eventSub.stop();
+});
+
 test('migrates to Twitch reconnect URL without duplicating subscriptions', async () => {
   const env = createEventSub();
   const oldSocket = await connect(env.eventSub);

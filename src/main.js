@@ -225,14 +225,14 @@ class CommunityPlaylistApp {
   async handleChatCommand(command) {
     if (command.command !== 'skip') return;
     console.info('[community-playlist] Authorized !skip received.', { user: command.user || null });
-    this.debugChat({ event: 'skip-command-received', user: command.user || null, playback: this.coordinator.status() });
+    await this.debugChat({ event: 'skip-command-received', user: command.user || null, playback: this.coordinator.status() });
     try {
       const skipped = await this.coordinator.skip();
       console.info('[community-playlist] !skip processing finished.', { skipped, playback: this.coordinator.status() });
-      this.debugChat({ event: 'skip-command-result', skipped, playback: this.coordinator.status(), reason: skipped ? 'skip accepted' : 'Spotify playback state/device/playlist context did not allow a skip' });
+      await this.debugChat({ event: 'skip-command-result', skipped, playback: this.coordinator.status(), reason: skipped ? 'skip accepted' : 'Spotify playback state/device/playlist context did not allow a skip' });
     } catch (error) {
       console.error('[community-playlist] !skip failed.', error);
-      this.debugChat({ event: 'skip-command-error', error: error.message, playback: this.coordinator.status() });
+      await this.debugChat({ event: 'skip-command-error', error: error.message, playback: this.coordinator.status() });
       throw error;
     }
   }
