@@ -77,16 +77,18 @@ export class PlaybackCoordinator {
       // opened. The first request will capture the playlist/device once a
       // player becomes active; pending requests remain queued in the meantime.
       const playlistId = this.playlistId || playlistIdFromUri(state.snapshot?.playlistUri);
+      let playlistTrackCount = 0;
       if (playlistId) {
         const playlistTracks = await this.spotify.getPlaylistItems(playlistId);
         if (!Array.isArray(playlistTracks) || playlistTracks.length === 0) {
           throw new Error('The Spotify playlist loaded no tracks and is not ready to receive requests.');
         }
+        playlistTrackCount = playlistTracks.length;
       }
       return {
         deviceId: this.configuredDeviceId || null,
         playlistId: playlistId || null,
-        playlistTrackCount: 0,
+        playlistTrackCount,
         waitingForPlayer: true
       };
     }
