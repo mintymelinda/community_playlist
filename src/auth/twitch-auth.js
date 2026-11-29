@@ -109,7 +109,8 @@ export class TwitchAuth {
               'Content-Type': 'application/json',
               Authorization: 'Bearer ' + this.refreshCredential
             },
-            body: JSON.stringify({})
+            body: JSON.stringify({}),
+            signal: AbortSignal.timeout(25000)
           });
           const body = await response.json().catch(() => ({}));
           if (!response.ok) {
