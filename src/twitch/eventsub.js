@@ -44,6 +44,7 @@ export class TwitchEventSub {
     this.reconnectAttempts = 0;
     this.lastMessageAt = 0;
     this.connectionWarningSent = false;
+    this.initialConnectPending = false;
   }
 
   async discoverPowerUp(configuredId) {
@@ -71,7 +72,12 @@ export class TwitchEventSub {
   async connect() {
     this.stopped = false;
     this.reconnectAttempts = 0;
-    return this.openSocket(EVENTSUB_URL, false);
+    this.initialConnectPending = true;
+    try {
+      return await this.openSocket(EVENTSUB_URL, false);
+    } finally {
+      this.initialConnectPending = false;
+    }
   }
 
   async openSocket(url, migrating) {
@@ -258,7 +264,7 @@ export class TwitchEventSub {
   }
 
   scheduleReconnect() {
-    if (this.stopped || this.reconnectTimer) return;
+    if (this.stopped || this.initialConnectPending || this.reconnectTimer) return;
     this.timers.clearInterval(this.keepaliveTimer);
     this.reconnectAttempts += 1;
     const wait = Math.min(30000, 1000 * (2 ** Math.min(this.reconnectAttempts, 5)));
