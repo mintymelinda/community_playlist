@@ -186,6 +186,19 @@ test('opens EventSub and subscribes to redemption and broadcaster chat events', 
   env.eventSub.stop();
 });
 
+
+test('does not start a background reconnect when the initial EventSub connection fails', async () => {
+  const env = createEventSub();
+  const connecting = env.eventSub.connect();
+  const socket = FakeWebSocket.instances.at(-1);
+  socket.emit('error', {});
+  await assert.rejects(connecting, /WebSocket connection failed/);
+
+  assert.equal(env.timers.timeouts.size, 0);
+  assert.equal(env.debugEvents.some(item => item.event === 'eventsub-connection-lost'), false);
+  env.eventSub.stop();
+});
+
 test('migrates to Twitch reconnect URL without duplicating subscriptions', async () => {
   const env = createEventSub();
   const oldSocket = await connect(env.eventSub);
