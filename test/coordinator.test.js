@@ -72,13 +72,52 @@ function createCoordinatorWithSpotify() {
   return { coordinator, spotify, store };
 }
 
+test('assertReady allows headless startup without an active Spotify player or configured playlist', async () => {
+  const spotify = new FakeSpotify();
+  spotify.current = null;
+  const store = new QueueStore(new MemoryStorage());
+  const coordinator = new PlaybackCoordinator({
+    spotify, store, playlistUri: '', playlistId: '',
+    timers: { setInterval: () => 1, clearInterval: () => {} },
+    logger: { info() {}, warn() {}, error() {} }
+  });
+
+  const ready = await coordinator.assertReady();
+  assert.deepEqual(ready, {
+    deviceId: null,
+    playlistId: null,
+    playlistTrackCount: 0,
+    waitingForPlayer: true
+  });
+
+  await coordinator.start();
+  assert.equal(coordinator.started, true);
+  coordinator.stop();
+});
+
+test('assertReady treats a 403 player-state response as idle only when no Connect device is active', async () => {
+  const { coordinator, spotify } = createCoordinatorWithSpotify();
+  const error = new Error('Spotify API /me/player failed (HTTP 403): no active player');
+  error.status = 403;
+  spotify.getPlaybackState = async () => { throw error; };
+  spotify.getDevices = async () => [{ id: deviceId, is_active: false }];
+
+  const ready = await coordinator.assertReady();
+  assert.equal(ready.waitingForPlayer, true);
+  assert.equal(ready.playlistId, 'playlist1');
+
+  spotify.getDevices = async () => [{ id: deviceId, is_active: true }];
+  await assert.rejects(coordinator.assertReady(), /no active player/);
+});
+
 test('assertReady requires an active player and a loaded playlist', async () => {
   const { coordinator, spotify } = createCoordinatorWithSpotify();
   const ready = await coordinator.assertReady();
   assert.deepEqual(ready, {
     deviceId,
     playlistId: 'playlist1',
-    playlistTrackCount: tracks.length
+    playlistTrackCount: tracks.length,
+    waitingForPlayer: false
   });
 
   spotify.current.device.id = 'wrong-device';
@@ -86,7 +125,7 @@ test('assertReady requires an active player and a loaded playlist', async () => 
 
   spotify.current.device.id = deviceId;
   spotify.current.is_playing = false;
-  await assert.rejects(coordinator.assertReady(), /Start the Spotify playlist/);
+  await assert.rejects(coordinator.assertReady(), /Start the playlist/);
 
   spotify.current.is_playing = true;
   spotify.getPlaylistItems = async () => [];
