@@ -44,6 +44,8 @@ cp "$ACTIVE_FILE" "$backup"
 cat > "$tmp" <<EOF
 upstream auth_backend {
     zone auth_backend 64k;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    resolver_timeout 5s;
     server $target:3000 resolve;
 }
 EOF
