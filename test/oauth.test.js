@@ -171,6 +171,61 @@ test('Twitch Helix API serializes object request bodies as JSON', async () => {
   assert.deepEqual(JSON.parse(request.options.body), subscription);
 });
 
+test('TwitchAuth refreshes provisioned overlay tokens through the server-side auth service', async () => {
+  const tokenStore = new TokenStore(new MemoryStorage(), 'twitch-server-refresh');
+  tokenStore.save({
+    accessToken: 'old-access',
+    refreshToken: 'old-refresh',
+    expiresAt: Date.now() - 1000,
+    scopes: ['bits:read']
+  });
+  let request;
+  const auth = new TwitchAuth({
+    clientId: 'twitch-client',
+    refreshEndpoint: 'https://auth.example.test/api/overlay/record-1/twitch/refresh',
+    refreshCredential: 'overlay-capability',
+    scopes: ['bits:read'],
+    tokenStore,
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return jsonResponse({
+        access_token: 'server-refreshed-access',
+        refresh_token: 'server-refreshed-refresh',
+        expires_in: 14400,
+        scope: ['bits:read']
+      });
+    }
+  });
+
+  assert.equal(await auth.getAccessToken(), 'server-refreshed-access');
+  assert.equal(request.url, 'https://auth.example.test/api/overlay/record-1/twitch/refresh');
+  assert.equal(request.options.method, 'POST');
+  assert.equal(request.options.headers.Authorization, 'Bearer overlay-capability');
+  assert.equal(JSON.parse(request.options.body).refresh_token, undefined);
+  assert.equal(tokenStore.load().refreshToken, 'server-refreshed-refresh');
+});
+
+test('TwitchAuth keeps provisioned credentials when the auth service is temporarily unavailable', async () => {
+  const tokenStore = new TokenStore(new MemoryStorage(), 'twitch-server-refresh-retry');
+  tokenStore.save({
+    accessToken: 'expired-access',
+    refreshToken: 'still-valid-refresh',
+    expiresAt: Date.now() - 1000,
+    scopes: ['bits:read']
+  });
+  const auth = new TwitchAuth({
+    clientId: 'twitch-client',
+    refreshEndpoint: 'https://auth.example.test/api/overlay/record-1/twitch/refresh',
+    refreshCredential: 'overlay-capability',
+    scopes: ['bits:read'],
+    tokenStore,
+    fetchImpl: async () => jsonResponse({ error: 'auth service unavailable' }, 502)
+  });
+
+  await assert.rejects(auth.getAccessToken(), /retry when the auth service is available/);
+  assert.equal(tokenStore.load().refreshToken, 'still-valid-refresh');
+});
+
 test('Twitch refresh stores the rotated single-use refresh token', async () => {
   const tokenStore = new TokenStore(new MemoryStorage(), 'twitch');
   tokenStore.save({
