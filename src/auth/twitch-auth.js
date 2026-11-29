@@ -112,7 +112,11 @@ export class TwitchAuth {
             body: JSON.stringify({})
           });
           const body = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error(body.error || 'Twitch refresh service failed (HTTP ' + response.status + ').');
+          if (!response.ok) {
+            const error = new Error(body.error || 'Twitch refresh service failed (HTTP ' + response.status + ').');
+            error.status = response.status;
+            throw error;
+          }
           token = body;
         } else {
           token = await postForm(TWITCH_TOKEN_URL, {
@@ -125,9 +129,12 @@ export class TwitchAuth {
         this.acceptToken(token);
         return this.session.accessToken;
       } catch (error) {
-        this.tokenStore.clear();
-        this.session = null;
-        throw new Error('Twitch token refresh failed; authorize again. ' + error.message);
+        const credentialsRejected = !this.refreshEndpoint || error.status === 401 || error.status === 404;
+        if (credentialsRejected) {
+          this.tokenStore.clear();
+          this.session = null;
+        }
+        throw new Error('Twitch token refresh failed; ' + (credentialsRejected ? 'authorize again. ' : 'retry when the auth service is available. ') + error.message);
       }
     })();
 
