@@ -131,6 +131,13 @@ class CommunityPlaylistApp {
     try {
       return await this.startWithControllerLock();
     } catch (error) {
+      // A failed startup must not leave the coordinator polling Spotify after
+      // the controller lock has been released. This also makes a later manual
+      // start attempt begin from a clean lifecycle state.
+      this.eventSub?.stop();
+      this.eventSub = null;
+      this.coordinator.stop();
+      this.started = false;
       await this.releaseControllerLock();
       throw error;
     }
@@ -152,8 +159,11 @@ class CommunityPlaylistApp {
     const powerUp = await this.discoverPowerUp();
     this.powerUp = powerUp;
 
-    await this.coordinator.start();
+    // Validate Spotify before starting the coordinator's recurring poll.
+    // If Spotify rejects startup, no background requests should survive the
+    // failed initialization attempt.
     await this.coordinator.assertReady();
+    await this.coordinator.start();
     await this.redemptionProcessor.retryPending();
     this.eventSub = new TwitchEventSub({
       twitchAuth: this.twitchAuth,

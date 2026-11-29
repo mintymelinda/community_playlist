@@ -154,3 +154,62 @@ test('SpotifyClient retries a YouTube match using only the video title when chan
   assert.deepEqual(queries, ['Song Title Unrelated Channel Name', 'Song Title']);
   assert.equal(track.uri, 'spotify:track:title-match');
 });
+
+
+test('SpotifyClient refreshes when a 403 response carries an authentication failure', async () => {
+  let accessToken = 'old-access';
+  let refreshes = 0;
+  const authorizationHeaders = [];
+  const auth = {
+    session: { refreshToken: 'refresh-token' },
+    getAccessToken: async () => accessToken,
+    refresh: async () => {
+      refreshes += 1;
+      accessToken = 'new-access';
+    }
+  };
+  const client = new SpotifyClient({
+    auth,
+    fetchImpl: async (url, options) => {
+      authorizationHeaders.push(options.headers.Authorization);
+      if (authorizationHeaders.length === 1) {
+        return new Response(JSON.stringify({
+          error: { status: 401, message: 'Missing/invalid/expired access token' }
+        }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer realm="spotify", error="missing_token"' }
+        });
+      }
+      return Response.json({ device: { id: 'device-1' }, is_playing: true });
+    }
+  });
+
+  const playback = await client.getPlaybackState();
+
+  assert.equal(playback.device.id, 'device-1');
+  assert.equal(refreshes, 1);
+  assert.deepEqual(authorizationHeaders, ['Bearer old-access', 'Bearer new-access']);
+});
+
+test('SpotifyClient preserves Spotify 403 reason instead of treating it as an expired token', async () => {
+  let refreshes = 0;
+  const client = new SpotifyClient({
+    auth: {
+      session: { refreshToken: 'refresh-token' },
+      getAccessToken: async () => 'access',
+      refresh: async () => { refreshes += 1; }
+    },
+    fetchImpl: async () => Response.json({
+      error: { status: 403, message: 'Forbidden', reason: 'PREMIUM_REQUIRED' }
+    }, { status: 403 })
+  });
+
+  await assert.rejects(client.getPlaybackState(), error => {
+    assert.equal(error.status, 403);
+    assert.equal(error.spotifyStatus, 403);
+    assert.equal(error.spotifyReason, 'PREMIUM_REQUIRED');
+    assert.match(error.message, /Forbidden/);
+    return true;
+  });
+  assert.equal(refreshes, 0);
+});

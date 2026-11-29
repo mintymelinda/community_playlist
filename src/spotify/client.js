@@ -17,7 +17,20 @@ export class SpotifyClient {
       ...(body ? { body: JSON.stringify(body) } : {})
     });
 
-    if (response.status === 401 && retry && this.auth.session?.refreshToken) {
+    if (response.status === 204) return null;
+
+    // Spotify's player endpoints have intermittently returned an HTTP status
+    // that disagrees with the status in the JSON error (for example HTTP 403
+    // with error.status=401). Classify the actual authentication failure from
+    // all three signals before deciding whether a refresh is appropriate.
+    const data = await response.json().catch(() => ({}));
+    const challenge = response.headers?.get?.('WWW-Authenticate') || '';
+    const spotifyStatus = Number(data.error?.status) || null;
+    const tokenRejected = response.status === 401 ||
+      spotifyStatus === 401 ||
+      /error\s*=\s*"(?:missing_token|invalid_token)"/i.test(challenge);
+
+    if (tokenRejected && retry && this.auth.session?.refreshToken) {
       await this.auth.refresh();
       return this.api(path, { method, body }, false);
     }
@@ -26,11 +39,16 @@ export class SpotifyClient {
       await new Promise(resolve => setTimeout(resolve, seconds * 1000));
       return this.api(path, { method, body }, false);
     }
-    if (response.status === 204) return null;
-    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = new Error('Spotify API ' + path + ' failed (HTTP ' + response.status + '): ' + (data.error?.message || data.error_description || 'unknown error'));
+      const reason = data.error?.reason || data.error?.code || null;
+      const detail = data.error?.message || data.message || data.error_description ||
+        (reason ? 'Spotify rejected the request (' + reason + ')' : response.statusText || 'unknown error');
+      const error = new Error('Spotify API ' + path + ' failed (HTTP ' + response.status + '): ' + detail);
       error.status = response.status;
+      error.spotifyStatus = spotifyStatus;
+      error.spotifyReason = reason;
+      error.wwwAuthenticate = challenge || null;
+      error.responseBody = data;
       throw error;
     }
     return data;
