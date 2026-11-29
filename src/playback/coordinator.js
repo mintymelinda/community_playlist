@@ -26,6 +26,7 @@ export class PlaybackCoordinator {
     playbackConfirmationTimeoutMs = 20000,
     playbackConfirmationPollMs = 400,
     logger = console,
+    onError = () => {},
     timers = globalThis
   }) {
     this.spotify = spotify;
@@ -37,6 +38,7 @@ export class PlaybackCoordinator {
     this.playbackConfirmationTimeoutMs = Math.max(1000, Number(playbackConfirmationTimeoutMs) || 20000);
     this.playbackConfirmationPollMs = Math.max(100, Number(playbackConfirmationPollMs) || 400);
     this.logger = logger;
+    this.onError = onError;
     this.timers = timers;
     this.serial = new SerialExecutor();
     this.instanceId = globalThis.crypto?.randomUUID?.() || ('controller-' + Date.now() + '-' + Math.random().toString(16).slice(2));
@@ -144,6 +146,9 @@ export class PlaybackCoordinator {
 
   logError(message, error) {
     this.logger.error('[community-playlist] ' + message, error);
+    try { this.onError(error, message); } catch (callbackError) {
+      this.logger.warn('[community-playlist] Could not report playback error to diagnostics.', callbackError);
+    }
     try {
       this.store.update(state => { state.lastError = error.message; });
     } catch (storageError) {
