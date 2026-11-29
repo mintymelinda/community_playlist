@@ -57,13 +57,18 @@ class CommunityPlaylistApp {
     this.spotify = new SpotifyClient({ auth: this.spotifyAuth });
     this.playlistUri = String(config.playlistUri || '').trim();
     this.playlistId = this.playlistUri ? this.spotify.extractPlaylistId(this.playlistUri) : '';
+    this.debugEnabled = new URLSearchParams(location.search).get('debug') === 'true';
+    this.debugQueue = Promise.resolve();
+    this.lastDebugMessageAt = 0;
+    this.debugErrorKeys = new Set();
     this.coordinator = new PlaybackCoordinator({
       spotify: this.spotify,
       store: this.store,
       playlistUri: this.playlistUri,
       playlistId: this.playlistId,
       deviceId: config.spotifyDeviceId || '',
-      pollIntervalMs: Math.max(1000, Number(config.pollIntervalMs) || 2000)
+      pollIntervalMs: Math.max(1000, Number(config.pollIntervalMs) || 2000),
+      onError: error => this.debugError('spotify-runtime', error)
     });
     this.redemptionProcessor = new RedemptionProcessor({
       store: this.store,
@@ -77,9 +82,7 @@ class CommunityPlaylistApp {
     this.broadcasterId = null;
     this.twitchIdentity = null;
     this.powerUp = null;
-    this.debugEnabled = new URLSearchParams(location.search).get('debug') === 'true';
-    this.debugQueue = Promise.resolve();
-    this.lastDebugMessageAt = 0;
+    this.startupStage = null;
     this.readyMessageSent = false;
   }
 
@@ -142,12 +145,14 @@ class CommunityPlaylistApp {
       this.eventSub = null;
       this.coordinator.stop();
       this.started = false;
+      await this.debugError('startup-' + (this.startupStage || 'unknown'), error);
       await this.releaseControllerLock();
       throw error;
     }
   }
 
   async startWithControllerLock() {
+    this.startupStage = 'spotify-authentication';
     await this.spotifyAuth.handleRedirect();
     if (!this.spotifyAuth.session?.accessToken) {
       sessionStorage.setItem(this.autoStartKey, '1');
@@ -155,20 +160,24 @@ class CommunityPlaylistApp {
       return { mode: 'spotify-authorization' };
     }
 
+    this.startupStage = 'twitch-authentication';
     this.twitchIdentity = await this.twitchAuth.validate();
     // The Twitch account that completes OAuth is the channel identity. The
     // application owner/client ID is not a separate chat user or moderator.
     this.broadcasterId = this.twitchIdentity.user_id;
 
+    this.startupStage = 'twitch-power-up-discovery';
     const powerUp = await this.discoverPowerUp();
     this.powerUp = powerUp;
 
     // Validate Spotify before starting the coordinator's recurring poll.
     // If Spotify rejects startup, no background requests should survive the
     // failed initialization attempt.
+    this.startupStage = 'spotify-connection-validation';
     await this.coordinator.assertReady();
     await this.coordinator.start();
     await this.redemptionProcessor.retryPending();
+    this.startupStage = 'twitch-eventsub-connection';
     this.eventSub = new TwitchEventSub({
       twitchAuth: this.twitchAuth,
       broadcasterId: this.broadcasterId,
@@ -184,11 +193,11 @@ class CommunityPlaylistApp {
     } catch (error) {
       this.eventSub.stop();
       this.coordinator.stop();
-      this.debugChat({ event: 'eventsub-connect-failed', error: error.message, channel: this.twitchIdentity.login, broadcasterId: this.broadcasterId });
       throw error;
     }
 
     this.started = true;
+    this.startupStage = null;
     await this.announceReady();
     console.info('[community-playlist] Controller is running. Power-up: ' + powerUp.title + '. Playlist: ' + (this.playlistUri || 'selected from current Spotify playback'));
     this.debugChat({ event: 'controller-started', channel: this.twitchIdentity.login, broadcasterId: this.broadcasterId, powerUpId: powerUp.id, eventSubSessionId: this.eventSub.sessionId, debug: this.debugEnabled });
@@ -231,6 +240,15 @@ class CommunityPlaylistApp {
     // disabled. All other diagnostic chat output remains debug-only.
     this.readyMessageSent = true;
     await this.sendChatMessage('Song request bot Connected and ready for requests', 'readiness');
+  }
+
+  debugError(source, error, details = {}) {
+    if (!this.debugEnabled) return Promise.resolve();
+    const message = String(error?.message || error || 'Unknown connection error');
+    const key = source + ':' + message;
+    if (this.debugErrorKeys.has(key)) return Promise.resolve();
+    this.debugErrorKeys.add(key);
+    return this.debugChat({ event: 'connection-error', source, error: message, ...details });
   }
 
   debugChat(details) {
