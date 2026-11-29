@@ -57,13 +57,42 @@ export class PlaybackCoordinator {
 
   async assertReady() {
     const state = this.store.get();
-    const playback = await this.spotify.getPlaybackState();
-    if (!playback?.device?.id) {
-      throw new Error('Spotify has not found an active Connect player. Start playback on the intended device before accepting requests.');
+    let playback = null;
+
+    try {
+      playback = await this.spotify.getPlaybackState();
+    } catch (error) {
+      // Some Spotify player-state responses report 403 when there is no
+      // active Connect player. Confirm that there is no active device before
+      // treating that response as an idle player state; preserve other 403s.
+      if (error.status !== 403 || typeof this.spotify.getDevices !== 'function') throw error;
+      const devices = await this.spotify.getDevices();
+      if (devices.some(device => device?.is_active)) throw error;
+      playback = null;
+    }
+
+    const hasActivePlayer = Boolean(playback?.device?.id);
+    if (!hasActivePlayer) {
+      // A headless OBS controller must be allowed to start before Spotify is
+      // opened. The first request will capture the playlist/device once a
+      // player becomes active; pending requests remain queued in the meantime.
+      const playlistId = this.playlistId || playlistIdFromUri(state.snapshot?.playlistUri);
+      if (playlistId) {
+        const playlistTracks = await this.spotify.getPlaylistItems(playlistId);
+        if (!Array.isArray(playlistTracks) || playlistTracks.length === 0) {
+          throw new Error('The Spotify playlist loaded no tracks and is not ready to receive requests.');
+        }
+      }
+      return {
+        deviceId: this.configuredDeviceId || null,
+        playlistId: playlistId || null,
+        playlistTrackCount: 0,
+        waitingForPlayer: true
+      };
     }
 
     if (!playback.is_playing) {
-      throw new Error('Start the Spotify playlist on the active Connect device before accepting requests.');
+      throw new Error('Spotify has an active player, but it is paused. Start the playlist before accepting requests.');
     }
 
     const expectedDeviceId = state.snapshot?.deviceId || this.configuredDeviceId || playback.device.id;
@@ -102,7 +131,7 @@ export class PlaybackCoordinator {
       }
     }
 
-    return { deviceId: expectedDeviceId, playlistId, playlistTrackCount: playlistTracks.length };
+    return { deviceId: expectedDeviceId, playlistId, playlistTrackCount: playlistTracks.length, waitingForPlayer: false };
   }
 
   stop() {
