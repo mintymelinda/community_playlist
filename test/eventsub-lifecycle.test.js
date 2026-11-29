@@ -186,6 +186,19 @@ test('opens EventSub and subscribes to redemption and broadcaster chat events', 
   env.eventSub.stop();
 });
 
+
+test('does not start a background reconnect when the initial EventSub connection fails', async () => {
+  const env = createEventSub();
+  const connecting = env.eventSub.connect();
+  const socket = FakeWebSocket.instances.at(-1);
+  socket.emit('error', {});
+  await assert.rejects(connecting, /WebSocket connection failed/);
+
+  assert.equal(env.timers.timeouts.size, 0);
+  assert.equal(env.debugEvents.some(item => item.event === 'eventsub-connection-lost'), false);
+  env.eventSub.stop();
+});
+
 test('migrates to Twitch reconnect URL without duplicating subscriptions', async () => {
   const env = createEventSub();
   const oldSocket = await connect(env.eventSub);
@@ -213,6 +226,8 @@ test('reconnects after an unexpected socket close and re-subscribes', async () =
   const firstSocket = await connect(env.eventSub);
   firstSocket.close(1006, 'network loss');
 
+  assert.equal(env.debugEvents.some(item => item.event === 'eventsub-connection-lost'), true);
+
   const [timerId] = env.timers.timeouts.keys();
   assert.equal(env.timers.timeouts.get(timerId).delay, 2000);
   const reconnecting = env.timers.fireTimeout(timerId);
@@ -223,7 +238,25 @@ test('reconnects after an unexpected socket close and re-subscribes', async () =
   assert.equal(env.eventSub.socket, secondSocket);
   assert.equal(env.eventSub.sessionId, 'session-2');
   assert.equal(env.eventSub.subscribedSessionId, 'session-2');
+  assert.equal(env.debugEvents.some(item => item.event === 'eventsub-connection-restored'), true);
   assert.equal(env.subscriptions.length, 4);
+  env.eventSub.stop();
+});
+
+
+test('reports revoked Twitch EventSub subscriptions to debug diagnostics', async () => {
+  const env = createEventSub();
+  await connect(env.eventSub);
+  env.eventSub.socket.message({
+    metadata: { message_type: 'revocation' },
+    payload: { subscription: { type: 'channel.chat.message', status: 'authorization_revoked' } }
+  });
+
+  assert.deepEqual(env.debugEvents.at(-1), {
+    event: 'eventsub-subscription-revoked',
+    status: 'authorization_revoked',
+    subscriptionType: 'channel.chat.message'
+  });
   env.eventSub.stop();
 });
 
