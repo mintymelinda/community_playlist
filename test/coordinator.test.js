@@ -116,7 +116,8 @@ test('assertReady requires an active player and a loaded playlist', async () => 
   assert.deepEqual(ready, {
     deviceId,
     playlistId: 'playlist1',
-    playlistTrackCount: tracks.length
+    playlistTrackCount: tracks.length,
+    waitingForPlayer: false
   });
 
   spotify.current.device.id = 'wrong-device';
