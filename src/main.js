@@ -33,6 +33,10 @@ class CommunityPlaylistApp {
     this.store = new QueueStore(localStorage, 'community-playlist-queue-v1', config.maxPendingRequests || 100);
     this.twitchAuth = new TwitchAuth({
       clientId: config.twitchClientId,
+      refreshEndpoint: config.twitchRefreshUrl || (config.authServiceUrl && config.authRecordId
+        ? new URL('/api/overlay/' + encodeURIComponent(config.authRecordId) + '/twitch/refresh', config.authServiceUrl).toString()
+        : ''),
+      refreshCredential: config.twitchRefreshCredential || '',
       scopes: ['bits:read', 'user:read:chat', 'user:write:chat'],
       tokenStore: new TokenStore(authStorage, 'community-playlist-twitch-token')
     });
