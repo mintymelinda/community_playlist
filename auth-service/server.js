@@ -3,6 +3,7 @@ import { randomBytes, createCipheriv, createDecipheriv, createHash, timingSafeEq
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createTwitchRefreshCoordinator } from './twitch-refresh.js';
 import { customPowerUpManagementUrl, isSelectableCustomPowerUp } from '../src/twitch/power-ups.js';
 const root=dirname(fileURLToPath(import.meta.url)), data=resolve(process.env.DATA_DIR||'../data');
 const vault=resolve(data,'authorizations.enc'), keyFile=resolve(data,'vault.key'), port=Number(process.env.PORT||3000);
@@ -14,9 +15,10 @@ function json(res,status,value){res.writeHead(status,{'Content-Type':'applicatio
 function overlayJson(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':new URL(overlayBase).origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Vary':'Origin'});res.end(JSON.stringify(value));}
 function redirect(res,path){res.writeHead(303,{Location:path,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();}
 async function readBody(req){let s='';for await(const c of req){s+=c;if(s.length>16000)throw Error('Request too large');}return s?JSON.parse(s):{};}
-async function post(url,values){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(values)});const b=await r.json().catch(()=>({}));if(!r.ok){const error=new Error(b.message||b.error_description||b.error||'OAuth request failed');error.status=r.status;throw error;}return b;}
+async function post(url,values,timeoutMs=15000){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(values),signal:AbortSignal.timeout(timeoutMs)});const b=await r.json().catch(()=>({}));if(!r.ok){const error=new Error(b.message||b.error_description||b.error||'OAuth request failed');error.status=r.status;throw error;}return b;}
 async function initVault(){await mkdir(data,{recursive:true,mode:0o700});try{key=await readFile(keyFile);}catch{key=randomBytes(32);await writeFile(keyFile,key,{flag:'wx',mode:0o600});}try{const b=await readFile(vault),d=createDecipheriv('aes-256-gcm',key,b.subarray(0,12));d.setAuthTag(b.subarray(12,28));const saved=JSON.parse(Buffer.concat([d.update(b.subarray(28)),d.final()]).toString());if(Array.isArray(saved)){for(const x of saved)records.set(x.id,x);}else{for(const x of saved.records||[])records.set(x.id,x);for(const x of saved.twitchDrafts||[])twitchDrafts.set(x.keyHash,x);for(const x of saved.sessions||[])if(x.expires>Date.now())sessions.set(x.id,x);}}catch(e){if(e.code!=='ENOENT')throw Error('Vault decryption failed; keep vault.key and authorizations.enc together');}return key;}
 let vaultWrite=Promise.resolve();async function saveVault(){const write=vaultWrite.catch(()=>{}).then(async()=>{const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv),enc=Buffer.concat([c.update(JSON.stringify({records:[...records.values()],twitchDrafts:[...twitchDrafts.values()],sessions:[...sessions.values()]})),c.final()]),tmp=vault+'.tmp';await writeFile(tmp,Buffer.concat([iv,c.getAuthTag(),enc]),{mode:0o600});await rename(tmp,vault);});vaultWrite=write;return write;}
+const refreshOverlayTwitch=createTwitchRefreshCoordinator({post,saveVault,clientId:twitchId,clientSecret:twitchSecret});
 function session(id){const s=sessions.get(id);if(!s||s.expires<Date.now()){sessions.delete(id);throw Error('Signup expired; start again');}return s;}
 async function twitchAccessToken(s){if(!s.twitch)throw Error('Connect Twitch before selecting a Power-up');if(s.twitch.expiresAt>Date.now()+60000)return s.twitch.accessToken;const t=await post('https://id.twitch.tv/oauth2/token',{client_id:twitchId,...(twitchSecret?{client_secret:twitchSecret}:{}),grant_type:'refresh_token',refresh_token:s.twitch.refreshToken});if(!t.access_token||!t.refresh_token)throw Error('Twitch authorization expired; reconnect Twitch');s.twitch={accessToken:t.access_token,refreshToken:t.refresh_token,expiresAt:Date.now()+Number(t.expires_in||14400)*1000};if(s.setupKeyHash&&twitchDrafts.has(s.setupKeyHash)){twitchDrafts.set(s.setupKeyHash,{keyHash:s.setupKeyHash,twitch:s.twitch,broadcasterId:s.broadcasterId,broadcasterLogin:s.broadcasterLogin});await saveVault();}return s.twitch.accessToken;}
 async function getTwitchPowerUps(s,retry=true){const token=await twitchAccessToken(s),url='https://api.twitch.tv/helix/bits/custom_power_ups?broadcaster_id='+encodeURIComponent(s.broadcasterId);const r=await fetch(url,{headers:{'Client-Id':twitchId,Authorization:'Bearer '+token}});if(r.status===401&&retry){s.twitch.expiresAt=0;return getTwitchPowerUps(s,false);}const body=await r.json().catch(()=>({}));if(!r.ok){const error=new Error(r.status===403?'Twitch Custom Power-ups are not available to this broadcaster account.':(body.message||'Could not load Twitch Custom Power-ups (HTTP '+r.status+').'));error.status=r.status;throw error;}return body.data||[];}
@@ -32,11 +34,8 @@ if(req.method==='POST'&&refreshMatch){
  if(!record||!tokenMatches(credential,record.overlayRefreshTokenHash))return overlayJson(res,401,{error:'Overlay refresh authorization is invalid or revoked. Revoke this setup and connect Twitch again.'});
  if(!twitchSecret)return overlayJson(res,503,{error:'Twitch refresh is not configured on the auth service. Set TWITCH_CLIENT_SECRET server-side.'});
  try{
-  const token=await post('https://id.twitch.tv/oauth2/token',{client_id:twitchId,client_secret:twitchSecret,grant_type:'refresh_token',refresh_token:record.twitch.refreshToken});
-  if(!token.access_token)throw Error('Twitch did not return an access token');
-  record.twitch={accessToken:token.access_token,refreshToken:token.refresh_token||record.twitch.refreshToken,expiresAt:Date.now()+Number(token.expires_in||14400)*1000};
-  await saveVault();
-  return overlayJson(res,200,{access_token:record.twitch.accessToken,refresh_token:record.twitch.refreshToken,expires_in:Number(token.expires_in||14400),scope:token.scope||[]});
+  const token=await refreshOverlayTwitch(record);
+  return overlayJson(res,200,token);
  }catch(error){console.error('[community-playlist-auth] Twitch refresh failed:',error.message||error);return overlayJson(res,error.status===400||error.status===401?401:502,{error:'Twitch token refresh failed: '+(error.message||'provider error')});}
 }
 if(req.method==='GET'&&u.pathname==='/healthz')return json(res,200,{status:'ok'});
