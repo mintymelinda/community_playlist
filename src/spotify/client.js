@@ -19,11 +19,11 @@ export class SpotifyClient {
 
     if (response.status === 204) return null;
 
-    // Spotify's player endpoints have intermittently returned an HTTP status
-    // that disagrees with the status in the JSON error (for example HTTP 403
-    // with error.status=401). Classify the actual authentication failure from
-    // all three signals before deciding whether a refresh is appropriate.
-    const data = await response.json().catch(() => ({}));
+    // Read the body once as text so non-JSON and empty Spotify responses
+    // remain diagnosable instead of collapsing into an unhelpful "unknown error".
+    const responseText = await response.text().catch(() => '');
+    let data = {};
+    try { data = responseText ? JSON.parse(responseText) : {}; } catch {}
     const challenge = response.headers?.get?.('WWW-Authenticate') || '';
     const spotifyStatus = Number(data.error?.status) || null;
     const tokenRejected = response.status === 401 ||
@@ -42,13 +42,15 @@ export class SpotifyClient {
     if (!response.ok) {
       const reason = data.error?.reason || data.error?.code || null;
       const detail = data.error?.message || data.message || data.error_description ||
-        (reason ? 'Spotify rejected the request (' + reason + ')' : response.statusText || 'unknown error');
+        responseText || (reason ? 'Spotify rejected the request (' + reason + ')' : response.statusText || 'empty response body');
       const error = new Error('Spotify API ' + path + ' failed (HTTP ' + response.status + '): ' + detail);
       error.status = response.status;
       error.spotifyStatus = spotifyStatus;
       error.spotifyReason = reason;
       error.wwwAuthenticate = challenge || null;
       error.responseBody = data;
+      error.responseText = responseText;
+      error.requestId = response.headers?.get?.('Spotify-Request-Id') || response.headers?.get?.('x-request-id') || null;
       throw error;
     }
     return data;
