@@ -8,6 +8,7 @@ import { RedemptionProcessor } from './twitch/redemption-processor.js';
 import { PlaybackCoordinator } from './playback/coordinator.js';
 
 const AUTO_START_KEY = 'community-playlist-auto-start';
+const DEBUG_SESSION_KEY = 'community-playlist-debug-session';
 
 function validateConfig(config) {
   for (const key of ['twitchClientId', 'spotifyClientId', 'spotifyRedirectUri']) {
@@ -57,7 +58,9 @@ class CommunityPlaylistApp {
     this.spotify = new SpotifyClient({ auth: this.spotifyAuth });
     this.playlistUri = String(config.playlistUri || '').trim();
     this.playlistId = this.playlistUri ? this.spotify.extractPlaylistId(this.playlistUri) : '';
-    this.debugEnabled = new URLSearchParams(location.search).get('debug') === 'true';
+    const debugRequested = new URLSearchParams(location.search).get('debug') === 'true';
+    if (debugRequested) sessionStorage.setItem(DEBUG_SESSION_KEY, '1');
+    this.debugEnabled = debugRequested || sessionStorage.getItem(DEBUG_SESSION_KEY) === '1';
     this.debugQueue = Promise.resolve();
     this.lastDebugMessageAt = 0;
     this.debugErrorKeys = new Set();
