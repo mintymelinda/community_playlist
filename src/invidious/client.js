@@ -244,7 +244,8 @@ export class InvidiousPlaybackClient {
         throw error;
       }
     }
-    this.currentItem = this.playlistTracks[this.currentIndex] || this.currentItem;
+    this.currentIndex = this.playlistTracks.length;
+    this.onPlaylistIndex(this.currentIndex);
     this.currentContext = "playlist";
     const duration = Number(this.currentItem?.durationMs) / 1000 || Number(this.player.duration) || 0;
     if (duration > 0) { try { this.player.currentTime = duration; } catch {} }
