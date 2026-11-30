@@ -134,7 +134,7 @@ class CommunityPlaylistApp {
     try {
       return await this.startWithControllerLock();
     } catch (error) {
-      // A failed startup must not leave the coordinator polling Spotify after
+      // A failed startup must not leave the coordinator polling after
       // the controller lock has been released. This also makes a later manual
       // start attempt begin from a clean lifecycle state.
       this.eventSub?.stop();
