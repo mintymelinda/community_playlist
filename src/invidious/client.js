@@ -339,6 +339,16 @@ export class InvidiousPlaybackClient {
     };
   }
 
+  stopPlayback() {
+    this.player.pause();
+    this.player.removeAttribute("src");
+    this.player.load();
+    this.currentItem = null;
+    this.currentContext = null;
+    this.currentIndex = -1;
+    this.lastError = null;
+  }
+
   async resumePlayback() {
     await this.player.play();
     return this.getPlaybackState();
