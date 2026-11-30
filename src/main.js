@@ -156,16 +156,22 @@ class CommunityPlaylistApp {
     const legacyPending = initial.pending.filter(request => request?.uri?.startsWith('spotify:track:'));
     if (!legacyActive && !legacyPending.length) return;
 
-    this.store.update(state => {
-      if (legacyActive && state.active?.id === legacyActive.id) {
-        state.pending.unshift(state.active);
-        state.active = null;
-      }
-      state.snapshot = null;
-      state.mode = 'idle';
-      state.lastRequestUri = null;
-      state.lastError = null;
-    });
+    const previousQueueLimit = this.store.maxPending;
+    this.store.maxPending = Math.max(previousQueueLimit, initial.pending.length + (legacyActive ? 1 : 0));
+    try {
+      this.store.update(state => {
+        if (legacyActive && state.active?.id === legacyActive.id) {
+          state.pending.unshift(state.active);
+          state.active = null;
+        }
+        state.snapshot = null;
+        state.mode = 'idle';
+        state.lastRequestUri = null;
+        state.lastError = null;
+      });
+    } finally {
+      this.store.maxPending = previousQueueLimit;
+    }
     localStorage.removeItem('community-playlist-playlist-index');
 
     for (const oldRequest of [...(legacyActive ? [legacyActive] : []), ...legacyPending]) {
