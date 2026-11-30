@@ -318,7 +318,13 @@ export class InvidiousPlaybackClient {
   async skipToNext() {
     if (this.currentContext !== "playlist") return false;
     if (this.currentIndex + 1 < this.playlistTracks.length) {
-      return this.playPlaylistAt(this.playlistUri, this.currentIndex + 1);
+      try {
+        await this.advancePlaylist();
+        return this.getPlaybackState();
+      } catch (error) {
+        this.reportPlaybackError(error);
+        throw error;
+      }
     }
     this.currentIndex = this.playlistTracks.length;
     this.onPlaylistIndex(this.currentIndex);
