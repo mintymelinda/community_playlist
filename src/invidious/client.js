@@ -85,10 +85,8 @@ export class InvidiousPlaybackClient {
     this.playlistLoad = null;
 
     this.player.addEventListener("ended", () => {
-      if (this.currentContext !== "playlist") return;
-      const next = this.currentIndex + 1;
-      if (next < this.playlistTracks.length) {
-        this.playPlaylistAt(this.playlistUri, next).catch(error => this.reportPlaybackError(error));
+      if (this.currentContext === "playlist") {
+        this.advancePlaylist().catch(error => this.reportPlaybackError(error));
       }
     });
     this.player.addEventListener("error", () => {
@@ -172,7 +170,7 @@ export class InvidiousPlaybackClient {
           })[0];
           const muxedFormats = (video.formatStreams || []).filter(format => format.itag);
           const selected = preferredAudio || muxedFormats.find(format => String(format.container || "").toLowerCase() === "mp4") || muxedFormats[0];
-          if (!selected) throw new Error("Invidious did not provide a browser-playable audio stream for this video.");
+          if (!selected) { const error = new Error("Invidious did not provide a browser-playable audio stream for this video."); error.status = 422; throw error; }
           const streamUrl = new URL(this.baseUrl + "/latest_version");
           streamUrl.searchParams.set("id", videoId);
           streamUrl.searchParams.set("itag", selected.itag);
@@ -200,15 +198,53 @@ export class InvidiousPlaybackClient {
     const query = String(input || "").trim();
     if (!query) throw new Error("Enter a YouTube video link or a song title and artist.");
     const results = await this.api("/search", { q: query, type: "video", page: 1 });
-    const match = (Array.isArray(results) ? results : []).find(item =>
+    const matches = (Array.isArray(results) ? results : []).filter(item =>
       item?.type === "video" && item.videoId && !item.liveNow && Number(item.lengthSeconds) > 0
     );
-    if (!match) {
-      const error = new Error("Invidious could not find an available video for: " + query);
-      error.status = 404;
-      throw error;
+    for (const match of matches.slice(0, 10)) {
+      try {
+        const video = await this.getVideo(match.videoId);
+        return normalizeVideo({
+          videoId: match.videoId,
+          title: video.title || match.title,
+          author: video.author || match.author,
+          lengthSeconds: video.lengthSeconds || match.lengthSeconds
+        });
+      } catch (error) {
+        if ([400, 403, 404, 422].includes(Number(error.status)) ||
+            /did not provide a browser-playable audio stream/i.test(error.message)) {
+          this.logger.warn("[community-playlist] Skipping an unavailable Invidious search result.", {
+            videoId: match.videoId, error: error.message
+          });
+          continue;
+        }
+        throw error;
+      }
     }
-    return normalizeVideo(match);
+    const error = new Error("Invidious could not find a playable video for: " + query);
+    error.status = 404;
+    throw error;
+  }
+
+  async advancePlaylist() {
+    for (let next = this.currentIndex + 1; next < this.playlistTracks.length; next += 1) {
+      try {
+        await this.playPlaylistAt(this.playlistUri, next);
+        return;
+      } catch (error) {
+        if ([400, 403, 404, 422].includes(Number(error.status)) ||
+            /did not provide a browser-playable audio stream/i.test(error.message)) {
+          this.logger.warn("[community-playlist] Skipping an unavailable playlist entry.", {
+            index: next, videoId: this.playlistTracks[next]?.id, error: error.message
+          });
+          continue;
+        }
+        throw error;
+      }
+    }
+    this.currentItem = this.playlistTracks[this.currentIndex] || this.currentItem;
+    this.currentContext = "playlist";
+    this.logger.info("[community-playlist] Reached the end of the configured YouTube playlist.");
   }
 
   async getTrack(uri) {
