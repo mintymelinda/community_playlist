@@ -114,3 +114,56 @@ test("reports unavailable videos and invalid playlist URLs clearly", async () =>
   await assert.rejects(client.resolveTrack("abcdefghijk"), /Invidious API/);
   assert.throws(() => parseYouTubePlaylistInput("https://example.com/not-a-playlist"), /Only YouTube/);
 });
+
+
+test("search skips unavailable videos and returns the first playable result", async () => {
+  const player = new FakePlayer();
+  const client = new InvidiousPlaybackClient({
+    baseUrl: "https://invidious.example.test",
+    player,
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith("/search")) {
+        return response([
+          { type: "video", videoId: "abcdefghijk", title: "Blocked", author: "Artist", lengthSeconds: 180 },
+          { type: "video", videoId: "lmnopqrstuv", title: "Playable", author: "Artist", lengthSeconds: 180 }
+        ]);
+      }
+      if (parsed.pathname.endsWith("/abcdefghijk")) return response({ error: "Unavailable" }, 404);
+      return response({
+        videoId: "lmnopqrstuv", title: "Playable", author: "Artist", lengthSeconds: 180,
+        adaptiveFormats: [{ itag: "140", type: "audio/mp4; codecs=mp4a.40.2" }]
+      });
+    },
+    logger: { warn() {}, error() {} }
+  });
+  const track = await client.resolveTrack("Song by Artist");
+  assert.equal(track.uri, "youtube:video:lmnopqrstuv");
+  assert.equal(track.name, "Playable");
+});
+
+test("playlist playback skips unavailable entries without losing playlist order", async () => {
+  const player = new FakePlayer();
+  const client = new InvidiousPlaybackClient({
+    baseUrl: "https://invidious.example.test",
+    player,
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith("/abcdefghijk")) return response({ error: "Unavailable" }, 404);
+      return response({
+        videoId: "lmnopqrstuv", title: "Playable", author: "Artist", lengthSeconds: 180,
+        adaptiveFormats: [{ itag: "140", type: "audio/mp4; codecs=mp4a.40.2" }]
+      });
+    },
+    logger: { warn() {}, error() {} }
+  });
+  client.playlistId = "PL1234567890";
+  client.playlistUri = "invidious:playlist:PL1234567890";
+  client.playlistTracks = [
+    { id: "abcdefghijk", uri: "youtube:video:abcdefghijk", name: "Unavailable", durationMs: 180000 },
+    { id: "lmnopqrstuv", uri: "youtube:video:lmnopqrstuv", name: "Playable", durationMs: 180000 }
+  ];
+  await client.startPlaylist();
+  assert.equal(client.currentIndex, 1);
+  assert.equal((await client.getPlaybackState()).item.uri, "youtube:video:lmnopqrstuv");
+});
