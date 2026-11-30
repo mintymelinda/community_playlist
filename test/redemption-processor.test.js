@@ -41,7 +41,7 @@ class FakeTimers {
 function createProcessor({ resolveTrack, enqueue, timers = new FakeTimers() } = {}) {
   const store = new QueueStore(new MemoryStorage());
   let resolutions = 0;
-  const spotify = {
+  const provider = {
     async resolveTrack(input) {
       resolutions += 1;
       return resolveTrack ? resolveTrack(input, resolutions) : track;
@@ -55,7 +55,7 @@ function createProcessor({ resolveTrack, enqueue, timers = new FakeTimers() } = 
   };
   const logger = { info() {}, warn() {}, error() {} };
   const processor = new RedemptionProcessor({
-    store, provider: spotify, coordinator, timers, logger, retryBaseMs: 250, retryMaxMs: 2000
+    store, provider: provider, coordinator, timers, logger, retryBaseMs: 250, retryMaxMs: 2000
   });
   return { processor, store, timers, get resolutions() { return resolutions; } };
 }
