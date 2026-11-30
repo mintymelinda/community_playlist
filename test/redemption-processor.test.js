@@ -11,7 +11,7 @@ const redemption = (id = 'redemption-1') => ({
 });
 
 const track = {
-  uri: 'spotify:track:track-1',
+  uri: 'youtube:video:abcdefghijk',
   name: 'Track',
   artists: ['Artist'],
   durationMs: 180000
@@ -60,7 +60,7 @@ function createProcessor({ resolveTrack, enqueue, timers = new FakeTimers() } = 
   return { processor, store, timers, get resolutions() { return resolutions; } };
 }
 
-test('retries a transient Spotify lookup failure without losing the redemption', async () => {
+test('retries a transient Invidious lookup failure without losing the redemption', async () => {
   const env = createProcessor({
     resolveTrack: async (_input, attempt) => {
       if (attempt === 1) throw new TypeError('network offline');
@@ -108,7 +108,7 @@ test('recovers a crash after queue persistence without adding a duplicate', asyn
   const env = createProcessor({
     enqueue: async (request, store) => {
       store.enqueue(request);
-      throw new Error('Spotify playback confirmation failed');
+      throw new Error('Invidious playback confirmation failed');
     }
   });
 
@@ -142,7 +142,7 @@ test('retries persisted pending redemptions after a new processor starts', async
 
 test('marks empty and unresolvable input as terminal instead of retrying forever', async () => {
   const env = createProcessor({
-    resolveTrack: async () => { throw new Error('Spotify could not find an available track for this query.'); }
+    resolveTrack: async () => { throw new Error('Invidious could not find an available video for this query.'); }
   });
 
   await env.processor.accept({ ...redemption('empty'), input: ' ' });
