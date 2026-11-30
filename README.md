@@ -12,7 +12,7 @@ Minty's Easy Song Requests lets Twitch viewers request songs through Custom Powe
 
 Viewers can request a YouTube video URL, an 11-character video ID, or a song title and artist. Text requests are resolved with Invidious video search. Requests are handled in the order received. The controller waits for the current playlist item to finish before playing queued requests, then returns to the saved playlist continuation.
 
-Private YouTube playlists are not supported. The playlist must be public or unlisted.
+Private YouTube playlists are not supported. The playlist must be public or unlisted. On the first startup after upgrading from the Spotify version, saved queued requests with title/artist metadata are re-searched through Invidious; requests that cannot be resolved are removed rather than left blocking the queue.
 
 ## What you need
 
