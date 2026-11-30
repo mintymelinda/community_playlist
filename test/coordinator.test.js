@@ -899,75 +899,48 @@ test('hands off without replay when reload finds an unrelated Invidious track or
   }
 });
 
-test('restores a playlist track when Invidious reports its market-relinked playable URI', async () => {
+test('restores the exact YouTube playlist video without an ISRC metadata lookup', async () => {
   const { spotify, store, coordinator } = createCoordinator();
   const expectedUri = tracks[1].uri;
-  const playableUri = 'spotify:track:market-relinked-playlist-track';
-  const isrc = 'USRC17607839';
 
-  spotify.getPlaylistItems = async () => [
-    tracks[0],
-    tracks[1],
-    tracks[2],
-    tracks[3]
-  ];
-  spotify.getQueue = async () => [
-    tracks[1],
-    tracks[2],
-    tracks[3]
-  ];
+  spotify.getPlaylistItems = async () => [tracks[0], tracks[1], tracks[2], tracks[3]];
+  spotify.getQueue = async () => [tracks[1], tracks[2], tracks[3]];
+  spotify.getTrack = async () => {
+    throw new Error('YouTube video IDs do not require an ISRC metadata lookup.');
+  };
   spotify.playPlaylistAt = async (uri, offset, targetDevice) => {
     spotify.restored.push({ uri, offset, targetDevice });
     spotify.current = {
       device: { id: targetDevice },
       context: { type: 'playlist', uri },
-      item: { uri: playableUri, name: 'Market relinked playlist track', duration_ms: 180000 },
+      item: { uri: expectedUri, name: 'Restored YouTube playlist video', duration_ms: 180000 },
       is_playing: true,
       progress_ms: 0
     };
-  };
-  spotify.getTrack = async uri => {
-    assert.ok(uri === expectedUri || uri === playableUri);
-    return { uri, isrc };
   };
 
   await coordinator.enqueue(request('request-before-playlist-restore', tracks[2]));
 
   assert.equal(store.get().snapshot.nextTrackUri, expectedUri);
-  assert.equal(store.get().snapshot.nextTrackIsrc, isrc);
+  assert.equal(store.get().snapshot.nextTrackIsrc, null);
   assert.equal(await coordinator.skip(), true);
   assert.equal(store.get().mode, 'idle');
   assert.equal(store.get().snapshot, null);
   assert.deepEqual(spotify.restored, [{ uri: playlistUri, offset: 1, targetDevice: deviceId }]);
-  assert.equal(spotify.current.item.uri, playableUri);
+  assert.equal(spotify.current.item.uri, expectedUri);
 });
 
-
-test('confirms playlist restoration by its following queue item when the restored track URI is market-relinked and metadata is unavailable', async () => {
+test('confirms playlist restoration using exact YouTube video IDs and the following playlist item', async () => {
   const { spotify, store, coordinator } = createCoordinator();
-  const expectedIsrc = 'ITA870700318';
-  const playableUri = 'spotify:track:market-playable-restored-track';
+  const expectedUri = tracks[1].uri;
 
-  spotify.getPlaylistItems = async () => [
-    tracks[0],
-    { ...tracks[1], isrc: expectedIsrc },
-    tracks[2],
-    tracks[3]
-  ];
-  spotify.getTrack = async uri => {
-    if (uri === playableUri) {
-      const error = new Error('Invidious track metadata is unavailable in this market.');
-      error.status = 404;
-      throw error;
-    }
-    return { ...tracks.find(track => track.uri === uri), isrc: expectedIsrc };
-  };
+  spotify.getPlaylistItems = async () => [tracks[0], tracks[1], tracks[2], tracks[3]];
   spotify.playPlaylistAt = async (uri, offset, targetDevice) => {
     spotify.restored.push({ uri, offset, targetDevice });
     spotify.current = {
       device: { id: targetDevice },
       context: { type: 'playlist', uri },
-      item: { uri: playableUri, name: 'Market-playable restored item', duration_ms: 180000 },
+      item: { uri: expectedUri, name: 'Restored YouTube video', duration_ms: 180000 },
       is_playing: true,
       progress_ms: 12000
     };
@@ -976,10 +949,10 @@ test('confirms playlist restoration by its following queue item when the restore
     ? [tracks[2], tracks[3]]
     : tracks.slice(1);
 
-  await coordinator.enqueue(request('request-before-relinked-restore', tracks[3]));
+  await coordinator.enqueue(request('request-before-exact-video-restore', tracks[3]));
 
-  assert.equal(store.get().snapshot.nextTrackUri, tracks[1].uri);
-  assert.equal(store.get().snapshot.nextTrackIsrc, expectedIsrc);
+  assert.equal(store.get().snapshot.nextTrackUri, expectedUri);
+  assert.equal(store.get().snapshot.nextTrackIsrc, null);
   assert.equal(store.get().snapshot.followingTrackUri, tracks[2].uri);
 
   assert.equal(await coordinator.skip(), true);
@@ -987,7 +960,7 @@ test('confirms playlist restoration by its following queue item when the restore
   assert.equal(store.get().snapshot, null);
   assert.equal(store.get().active, null);
   assert.deepEqual(spotify.restored, [{ uri: playlistUri, offset: 1, targetDevice: deviceId }]);
-  assert.equal(spotify.current.item.uri, playableUri);
+  assert.equal(spotify.current.item.uri, expectedUri);
 });
 
 
