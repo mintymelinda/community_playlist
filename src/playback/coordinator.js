@@ -314,7 +314,7 @@ export class PlaybackCoordinator {
     if (!contextId || (this.playlistId && contextId !== this.playlistId)) return false;
     if (!this.playlistId) {
       this.playlistId = contextId;
-      this.playlistUri = 'spotify:playlist:' + contextId;
+      this.playlistUri = 'invidious:playlist:' + contextId;
     }
     return true;
   }
@@ -813,7 +813,7 @@ export class PlaybackCoordinator {
     const state = this.store.get();
     if (!this.playlistId && state.snapshot?.playlistUri) {
       this.playlistId = playlistIdFromUri(state.snapshot.playlistUri);
-      if (this.playlistId) this.playlistUri = 'spotify:playlist:' + this.playlistId;
+      if (this.playlistId) this.playlistUri = 'invidious:playlist:' + this.playlistId;
     }
     if (!state.active) {
       if (state.snapshot && state.mode === 'waiting-for-playlist' && state.pending.length) {
