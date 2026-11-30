@@ -2,8 +2,16 @@ import { SerialExecutor } from '../lib/serial.js';
 import { resolveNextPlaylistOffset } from './position.js';
 
 function playlistIdFromUri(uri) {
-  const match = String(uri || '').match(/invidious:playlist:([A-Za-z0-9_-]+)/i);
-  return match?.[1] || '';
+  const value = String(uri || '');
+  const match = value.match(/invidious:playlist:([A-Za-z0-9_-]+)/i);
+  if (match) return match[1];
+  try {
+    const url = new URL(value);
+    if (['youtube.com', 'www.youtube.com', 'music.youtube.com'].includes(url.hostname.toLowerCase())) {
+      return url.searchParams.get('list') || '';
+    }
+  } catch {}
+  return '';
 }
 
 function trackUri(state) {
