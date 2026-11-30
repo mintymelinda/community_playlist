@@ -2,7 +2,7 @@ import { SerialExecutor } from '../lib/serial.js';
 import { resolveNextPlaylistOffset } from './position.js';
 
 function playlistIdFromUri(uri) {
-  const match = String(uri || '').match(/(?:spotify:playlist:|open[.]spotify[.]com\/playlist\/)([A-Za-z0-9]+)/i);
+  const match = String(uri || '').match(/invidious:playlist:([A-Za-z0-9_-]+)/i);
   return match?.[1] || '';
 }
 
@@ -108,7 +108,7 @@ export class PlaybackCoordinator {
     const playlistId = this.playlistId || playlistIdFromUri(state.snapshot?.playlistUri) || playlistIdFromUri(playback.context?.uri);
     if (playlistId && !this.playlistId) {
       this.playlistId = playlistId;
-      this.playlistUri = 'spotify:playlist:' + playlistId;
+      this.playlistUri = 'invidious:playlist:' + playlistId;
     }
     if (!playlistId) {
       throw new Error('No Invidious playlist is loaded. Start the playlist you want to return to after viewer requests.');
@@ -340,7 +340,7 @@ export class PlaybackCoordinator {
   async captureSnapshot() {
     const playback = await this.provider.getPlaybackState();
     if (!playback || (!playback.is_playing && !(playback.context?.type === 'playlist' && Number(playback.item?.duration_ms) > 0 && Number(playback.progress_ms) >= Number(playback.item.duration_ms) - 2000))) {
-      throw new Error('Start a Invidious playlist on the active Connect device before accepting requests.');
+      throw new Error('Start a Invidious playlist on the active browser audio player before accepting requests.');
     }
     if (!playback.device?.id) throw new Error('Invidious did not report an active playback device.');
     const deviceId = this.configuredDeviceId || playback.device.id;
@@ -831,7 +831,7 @@ export class PlaybackCoordinator {
         return;
       }
       if (state.pending.length) {
-        this.store.update(next => { next.mode = 'waiting-for-playlist'; });
+        await this.pump();
         return;
       }
       return;
