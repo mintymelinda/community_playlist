@@ -7,7 +7,6 @@ export class RedemptionProcessor {
   constructor({
     store,
     provider,
-    spotify,
     coordinator,
     logger = console,
     timers = globalThis,
@@ -15,7 +14,7 @@ export class RedemptionProcessor {
     retryMaxMs = 60000
   }) {
     this.store = store;
-    this.provider = provider || spotify;
+    this.provider = provider;
     this.coordinator = coordinator;
     this.logger = logger;
     this.timers = timers;
