@@ -2,7 +2,7 @@
   "name": "community-playlist",
   "version": "0.2.0",
   "private": true,
-  "description": "Headless Twitch Custom Power-up to Spotify playlist controller",
+  "description": "Twitch Custom Power-up song requests with YouTube playlists via Invidious",
   "type": "module",
   "engines": {
     "node": ">=22"
