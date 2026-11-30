@@ -7,7 +7,7 @@ const playlistUri = 'invidious:playlist:playlist1';
 const deviceId = 'device-1';
 const tracks = ['a', 'b', 'c', 'd'].map(id => ({
   id,
-  uri: 'spotify:track:' + id,
+  uri: 'youtube:video:' + id,
   name: id.toUpperCase(),
   duration_ms: 180000,
   durationMs: 180000
@@ -316,8 +316,8 @@ test('restores the playlist URI captured in the snapshot even if the coordinator
 
 test('restores the playlist after skipping a request that Invidious played through an ISRC relink', async () => {
   const { spotify, store, coordinator } = createCoordinator();
-  const requestedUri = 'spotify:track:requested-track-id';
-  const playableUri = 'spotify:track:market-playable-track-id';
+  const requestedUri = 'youtube:video:requested-track-id';
+  const playableUri = 'youtube:video:market-playable-track-id';
   const requestedIsrc = 'USRC17607839';
   const relinkedRequest = {
     id: 'relinked-request',
@@ -462,12 +462,12 @@ test('serializes a second redemption behind Invidious confirmation of the active
 
 test('captures the playlist continuation when the current Invidious URI is not in the playlist response', async () => {
   const { spotify, store, coordinator } = createCoordinator();
-  spotify.current.item = { uri: 'spotify:track:spotify-relinked-current', duration_ms: 180000 };
+  spotify.current.item = { uri: 'youtube:video:spotify-relinked-current', duration_ms: 180000 };
   spotify.getQueue = async () => tracks.slice(1);
 
   await coordinator.enqueue(request('relinked-current', { ...tracks[3], name: 'X' }));
 
-  assert.equal(store.get().snapshot.currentTrackUri, 'spotify:track:spotify-relinked-current');
+  assert.equal(store.get().snapshot.currentTrackUri, 'youtube:video:spotify-relinked-current');
   assert.equal(store.get().snapshot.nextOffset, 1);
   assert.equal(store.get().snapshot.nextTrackUri, tracks[1].uri);
   assert.equal(spotify.played[0].uri, tracks[3].uri);
@@ -563,7 +563,7 @@ test('hands control back on an unexpected manual track change and preserves the 
   spotify.current = {
     device: { id: deviceId },
     context: null,
-    item: { id: 'manual', uri: 'spotify:track:manual', duration_ms: 180000 },
+    item: { id: 'manual', uri: 'youtube:video:manual', duration_ms: 180000 },
     is_playing: true
   };
   coordinator.started = true;
@@ -578,7 +578,7 @@ test('hands control back on an unexpected manual track change and preserves the 
 
 test('refuses to interrupt a playlist when a manual queue entry precedes its next track', async () => {
   const { spotify, store, coordinator } = createCoordinator();
-  spotify.getQueue = async () => [{ uri: 'spotify:track:manual' }, tracks[1]];
+  spotify.getQueue = async () => [{ uri: 'youtube:video:manual' }, tracks[1]];
   await assert.rejects(
     coordinator.enqueue(request('request-1', { ...tracks[2], name: 'X' })),
     /does not match/
@@ -660,8 +660,8 @@ test('confirms Invidious-relinked playback using the original linked_from URI', 
 test('confirms a relinked Invidious playback URI using matching ISRC when linked_from is absent', async () => {
   const { coordinator } = createCoordinator();
   const requestedIsrc = 'USRC17607839';
-  const requestedUri = 'spotify:track:requested-track-id';
-  const playableUri = 'spotify:track:market-playable-track-id';
+  const requestedUri = 'youtube:video:requested-track-id';
+  const playableUri = 'youtube:video:market-playable-track-id';
   coordinator.provider.getPlaybackState = async () => ({
     device: { id: deviceId },
     context: null,
@@ -877,7 +877,7 @@ test('hands off without replay when reload finds an unrelated Invidious track or
     spotify.current = {
       device: { id: changedDevice ? 'other-device' : deviceId },
       context: null,
-      item: { uri: 'spotify:track:manually-selected', duration_ms: 180000 },
+      item: { uri: 'youtube:video:manually-selected', duration_ms: 180000 },
       is_playing: true
     };
 
