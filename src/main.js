@@ -189,6 +189,7 @@ class CommunityPlaylistApp {
     } catch (error) {
       this.eventSub.stop();
       this.coordinator.stop();
+      this.provider.stopPlayback();
       throw error;
     }
 
