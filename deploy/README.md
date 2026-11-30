@@ -7,7 +7,7 @@ This setup keeps the reverse proxy running while the inactive application contai
 The first migration can cause one short interruption while the existing application container releases host port 3002 and the stable proxy takes it over. The public hostname and DSM reverse-proxy destination do not need to change.
 
 1. Back up the existing `community-playlist-auth-data` Docker volume before changing the deployment.
-2. Keep the existing `.env` file in this directory. It remains the source of OAuth configuration.
+2. Keep the existing `.env` file in this directory. Retain `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, remove the retired `SPOTIFY_CLIENT_ID`, and set `INVIDIOUS_BASE_URL` to the public HTTPS URL of the Invidious instance used by the overlays.
 3. Copy the updated repository files to the NAS, including `docker-compose.yml` and the `deploy/` directory.
 4. From the existing deployment directory, run `docker-compose down --remove-orphans`. The old service is no longer present in the new Compose file, so it is an orphan; the `--remove-orphans` flag is required to stop and remove that old container and release host port 3002. This deliberately causes the one-time interruption. Do **not** add `-v`; the existing authorization volume must be retained.
 
@@ -49,7 +49,7 @@ The previous slot's image is retained. Run `sh deploy/rollback.sh` to start that
 - Blue and green expose application port 3000 only on the Docker network; neither publishes a host port.
 - Each generated upstream block declares Docker's embedded DNS resolver (`127.0.0.11`) directly inside the upstream. This is required for Nginx's upstream `resolve` parameter; container IP changes are refreshed every 10 seconds.
 - Dynamic upstream resolution requires Nginx **1.27.3 or newer**. The repository's `nginx:stable-alpine` image satisfies this requirement; check the running proxy with `docker-compose exec proxy nginx -v`.
-- The app exposes `/healthz` for readiness checks.
+- The app exposes `/healthz` for readiness checks. The auth service also validates each submitted public/unlisted YouTube playlist through `INVIDIOUS_BASE_URL`; the OBS browser source must be able to reach that same endpoint for playlist lookup and audio playback.
 - The old container receives SIGTERM only after the proxy reload; the Node server stops accepting new connections and lets in-flight requests finish.
 - Signup/OAuth sessions are saved in the existing encrypted authorization vault, so a replacement container can restore sessions across restarts.
 - The two application slots share the existing data volume. The update script sends public traffic to only one slot at a time. Do not manually expose both application containers or run two update scripts concurrently.
