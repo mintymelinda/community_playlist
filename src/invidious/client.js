@@ -246,6 +246,9 @@ export class InvidiousPlaybackClient {
     }
     this.currentItem = this.playlistTracks[this.currentIndex] || this.currentItem;
     this.currentContext = "playlist";
+    const duration = Number(this.currentItem?.durationMs) / 1000 || Number(this.player.duration) || 0;
+    if (duration > 0) { try { this.player.currentTime = duration; } catch {} }
+    this.player.pause();
     this.logger.info("[community-playlist] Reached the end of the configured YouTube playlist.");
   }
 
