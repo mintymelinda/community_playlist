@@ -515,6 +515,7 @@ export class PlaybackCoordinator {
     while (Date.now() < deadline) {
       try {
         const state = await this.provider.getPlaybackState();
+        if (state?.error) { lastError = new Error(state.error); break; }
         const observedIsrc = state?.item?.external_ids?.isrc || null;
         const matchedByIsrc = Boolean(expectedIsrc && state?.item?.uri !== uri &&
           await this.trackMatchesRequest(state, { uri, isrc: expectedIsrc }));
@@ -602,6 +603,10 @@ export class PlaybackCoordinator {
 
     const playback = await this.provider.getPlaybackState();
     if (!playback) return;
+    if (playback.error) {
+      this.handoff('Invidious audio playback failed while waiting for the playlist: ' + playback.error);
+      return;
+    }
     if (playback.device?.id !== snapshot.deviceId) {
       this.handoff('Invidious changed playback devices while waiting for the current playlist track to finish.');
       return;
@@ -684,6 +689,10 @@ export class PlaybackCoordinator {
     const active = state.active;
     const snapshot = state.snapshot;
     if (!active || !snapshot) return;
+    if (playback?.error) {
+      this.handoff('Invidious audio playback failed during a viewer request: ' + playback.error);
+      return;
+    }
 
     if (!playback) {
       const duration = Number(active.durationMs) || 0;
