@@ -12,7 +12,7 @@ test('resolves the next playlist offset from the matching upcoming queue', () =>
   }), { nextOffset: 1, nextTrackUri: 'spotify:track:b' });
 });
 
-test('uses the upcoming queue when Spotify reports a current URI not present in the playlist', () => {
+test('uses the upcoming queue when Invidious reports a current URI not present in the playlist', () => {
   assert.deepEqual(resolveNextPlaylistOffset({
     playlistTracks: tracks,
     currentTrackUri: 'spotify:track:relinked-current',
@@ -29,7 +29,7 @@ test('uses the first upcoming playlist item when shuffle is enabled and current 
   }), { nextOffset: 2, nextTrackUri: 'spotify:track:c' });
 });
 
-test('resolves the next playlist offset from Spotify queue order when shuffle is enabled', () => {
+test('resolves the next playlist offset from Invidious queue order when shuffle is enabled', () => {
   assert.deepEqual(resolveNextPlaylistOffset({
     playlistTracks: tracks,
     currentTrackUri: 'spotify:track:a',
