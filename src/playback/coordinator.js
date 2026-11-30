@@ -369,7 +369,7 @@ export class PlaybackCoordinator {
     ]);
     const playlistEnded = playback.context?.type === 'playlist' && Number(playback.context.index) >= playlistTracks.length;
     const position = playlistEnded
-      ? { nextOffset: playlistTracks.length, nextTrackUri: null }
+      ? { nextOffset: 0, nextTrackUri: playlistTracks[0]?.uri || null }
       : resolveNextPlaylistOffset({
         playlistTracks,
         currentTrackUri: currentUri,
