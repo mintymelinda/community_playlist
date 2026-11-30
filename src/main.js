@@ -49,7 +49,8 @@ class CommunityPlaylistApp {
     this.provider = new InvidiousPlaybackClient({
       baseUrl: config.invidiousBaseUrl,
       player: this.audioPlayer,
-      onPlaylistIndex: index => localStorage.setItem('community-playlist-playlist-index', String(index))
+      onPlaylistIndex: index => localStorage.setItem('community-playlist-playlist-index', String(index)),
+      onPlaybackError: error => this.debugError('invidious-player', error)
     });
     this.playlistId = this.provider.extractPlaylistId(this.playlistUrl);
     this.playlistUri = 'invidious:playlist:' + this.playlistId;
