@@ -55,7 +55,7 @@ function createProcessor({ resolveTrack, enqueue, timers = new FakeTimers() } = 
   };
   const logger = { info() {}, warn() {}, error() {} };
   const processor = new RedemptionProcessor({
-    store, spotify, coordinator, timers, logger, retryBaseMs: 250, retryMaxMs: 2000
+    store, provider: spotify, coordinator, timers, logger, retryBaseMs: 250, retryMaxMs: 2000
   });
   return { processor, store, timers, get resolutions() { return resolutions; } };
 }
@@ -129,7 +129,7 @@ test('retries persisted pending redemptions after a new processor starts', async
   const timers = new FakeTimers();
   const processor = new RedemptionProcessor({
     store,
-    spotify: { resolveTrack: async () => track },
+    provider: { resolveTrack: async () => track },
     coordinator: { enqueue: async request => { store.enqueue(request); } },
     timers,
     logger: { info() {}, warn() {}, error() {} }
