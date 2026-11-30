@@ -61,7 +61,7 @@ function videoIdFromUri(uri) {
 }
 
 export class InvidiousPlaybackClient {
-  constructor({ baseUrl, player, fetchImpl = globalThis.fetch.bind(globalThis), timeoutMs = 15000, logger = console }) {
+  constructor({ baseUrl, player, fetchImpl = globalThis.fetch.bind(globalThis), timeoutMs = 15000, logger = console, onPlaylistIndex = () => {} }) {
     const value = String(baseUrl || "").trim();
     if (!value) throw new Error("INVIDIOUS_BASE_URL is required.");
     const parsed = new URL(value);
@@ -73,6 +73,7 @@ export class InvidiousPlaybackClient {
     this.fetch = fetchImpl;
     this.timeoutMs = Math.max(1000, Number(timeoutMs) || 15000);
     this.logger = logger;
+    this.onPlaylistIndex = onPlaylistIndex;
     this.playlistId = "";
     this.playlistUri = "";
     this.playlistTracks = [];
@@ -222,6 +223,7 @@ export class InvidiousPlaybackClient {
     this.currentItem = item;
     this.currentContext = context;
     this.currentIndex = index;
+    if (context === 'playlist') this.onPlaylistIndex(index);
     this.lastError = null;
     this.player.pause();
     this.player.src = video.streamUrl;
@@ -235,9 +237,9 @@ export class InvidiousPlaybackClient {
     return this.getPlaybackState();
   }
 
-  async startPlaylist() {
+  async startPlaylist(offset = 0) {
     await this.getPlaylistItems(this.playlistId);
-    return this.playPlaylistAt(this.playlistUri, 0);
+    return this.playPlaylistAt(this.playlistUri, offset);
   }
 
   async playTrack(uri) {
