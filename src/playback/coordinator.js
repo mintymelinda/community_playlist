@@ -793,7 +793,27 @@ export class PlaybackCoordinator {
       return;
     }
 
-    await this.provider.playPlaylistAt(snapshotPlaylistUri, snapshot.nextOffset, snapshot.deviceId);
+    try {
+      await this.provider.playPlaylistAt(snapshotPlaylistUri, snapshot.nextOffset, snapshot.deviceId);
+    } catch (error) {
+      if (![400, 403, 404, 422].includes(Number(error.status)) || typeof this.provider.advancePlaylist !== 'function') throw error;
+      this.provider.currentIndex = snapshot.nextOffset - 1;
+      this.provider.currentContext = 'playlist';
+      await this.provider.advancePlaylist();
+    }
+    const advancedPastUnavailable = Number(this.provider.currentIndex) > snapshot.nextOffset;
+    const endedAfterUnavailable = Number(this.provider.currentIndex) >= snapshot.playlistLength;
+    const currentPlayback = await this.provider.getPlaybackState();
+    if (advancedPastUnavailable && currentPlayback?.context?.type === 'playlist' && currentPlayback.is_playing) {
+      this.store.update(next => { next.snapshot = null; next.mode = 'idle'; next.lastError = null; });
+      this.logger.info('[community-playlist] Restored playlist after skipping an unavailable video.');
+      return;
+    }
+    if (endedAfterUnavailable && currentPlayback?.context?.type === 'playlist' && !currentPlayback.is_playing) {
+      this.store.update(next => { next.snapshot = null; next.mode = 'idle'; next.lastError = null; });
+      this.logger.info('[community-playlist] Playlist continuation ended because no later videos were playable.');
+      return;
+    }
     const restored = await this.waitForTrack(snapshot.nextTrackUri, snapshot.deviceId, {
       expectedIsrc: snapshot.nextTrackIsrc || null,
       expectedContextUri: snapshotPlaylistUri,
