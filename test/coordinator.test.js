@@ -626,7 +626,7 @@ test('does not confirm a matching Invidious track until playback is actually run
     progress_ms: 0
   };
   let reads = 0;
-  coordinator.spotify.getPlaybackState = async () => {
+  coordinator.provider.getPlaybackState = async () => {
     reads += 1;
     return reads <= 3 ? paused : { ...paused, is_playing: true, progress_ms: 100 };
   };
@@ -662,7 +662,7 @@ test('confirms a relinked Invidious playback URI using matching ISRC when linked
   const requestedIsrc = 'USRC17607839';
   const requestedUri = 'spotify:track:requested-track-id';
   const playableUri = 'spotify:track:market-playable-track-id';
-  coordinator.spotify.getPlaybackState = async () => ({
+  coordinator.provider.getPlaybackState = async () => ({
     device: { id: deviceId },
     context: null,
     item: {
@@ -673,7 +673,7 @@ test('confirms a relinked Invidious playback URI using matching ISRC when linked
     progress_ms: 250
   });
   let metadataLookups = 0;
-  coordinator.spotify.getTrack = async uri => {
+  coordinator.provider.getTrack = async uri => {
     metadataLookups += 1;
     assert.equal(uri, playableUri);
     return { uri: playableUri, isrc: requestedIsrc };
@@ -702,7 +702,7 @@ test('keeps waiting through transient playback-state API errors', async () => {
     progress_ms: 12000
   });
   let reads = 0;
-  coordinator.spotify.getPlaybackState = async () => {
+  coordinator.provider.getPlaybackState = async () => {
     reads += 1;
     if (reads <= 2) throw new Error('temporary Invidious player-state outage');
     if (reads <= 5) return null;
@@ -993,7 +993,7 @@ test('confirms playlist restoration by its following queue item when the restore
 
 test('matches the active playlist by Invidious ID when its context is reported as a web URL', async () => {
   const { spotify, store, coordinator } = createCoordinator({ autoAdvanceToNextTrack: false });
-  const playlistUrl = 'https://open.spotify.com/playlist/playlist1?si=live-session';
+  const playlistUrl = 'https://www.youtube.com/playlist?list=playlist1&si=live-session';
   spotify.current.context.uri = playlistUrl;
 
   await coordinator.enqueue(request('playlist-id-context', tracks[2]));
