@@ -72,8 +72,8 @@ export class PlaybackCoordinator {
     try {
       playback = await this.provider.getPlaybackState();
     } catch (error) {
-      // Some Invidious player-state responses report 403 when there is no
-      // active Connect player. Confirm that there is no active device before
+      // Some playback providers report 403 when no player is active. Confirm that
+      // no player is active before
       // treating that response as an idle player state; preserve other 403s.
       if (error.status !== 403 || typeof this.provider.getDevices !== 'function') throw error;
       const devices = await this.provider.getDevices();
@@ -240,7 +240,7 @@ export class PlaybackCoordinator {
     const expectedIsrc = String(request.isrc || '').trim().toUpperCase();
     if (!expectedIsrc) return false;
 
-    // The Invidious player-state endpoint omits external_ids. Resolve the
+    // The playback state does not include recording identifiers. Resolve the
     // playable URI through GET /tracks/{id}, and cache the result so polling
     // does not repeatedly hit the metadata endpoint.
     const playableUri = state.item.uri;
@@ -378,17 +378,7 @@ export class PlaybackCoordinator {
       });
     const followingTrackUri = upcoming[1]?.uri ||
       playlistTracks.slice(position.nextOffset + 1).find(item => item?.uri)?.uri || null;
-    let nextTrackIsrc = playlistTracks[position.nextOffset]?.isrc || null;
-    if (!nextTrackIsrc && position.nextTrackUri) {
-      try {
-        nextTrackIsrc = (await this.provider.getTrack(position.nextTrackUri))?.isrc || null;
-      } catch (error) {
-        this.logger.warn('[community-playlist] Could not resolve saved playlist continuation ISRC; exact-URI confirmation will still be used.', {
-          uri: position.nextTrackUri,
-          error: error.message
-        });
-      }
-    }
+    const nextTrackIsrc = null;
 
     return {
       playlistUri: this.playlistUri,
