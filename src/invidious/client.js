@@ -277,8 +277,12 @@ export class InvidiousPlaybackClient {
 
   async startPlaylist(offset = 0) {
     await this.getPlaylistItems(this.playlistId);
-    if (await this.playPlaylistAt(this.playlistUri, offset)) return this.getPlaybackState();
-    if (this.currentIndex >= this.playlistTracks.length) throw new Error('The configured YouTube playlist contains no playable videos.');
+    this.currentIndex = Math.max(-1, Number(offset) - 1);
+    this.currentContext = "playlist";
+    await this.advancePlaylist();
+    if (this.currentIndex >= this.playlistTracks.length) {
+      throw new Error("The configured YouTube playlist contains no playable videos.");
+    }
     return this.getPlaybackState();
   }
 
@@ -330,7 +334,8 @@ export class InvidiousPlaybackClient {
       is_playing: !this.player.paused && !this.player.ended,
       shuffle_state: false,
       repeat_state: "off",
-      progress_ms: Math.round((Number(this.player.currentTime) || 0) * 1000)
+      progress_ms: Math.round((Number(this.player.currentTime) || 0) * 1000),
+      error: this.lastError
     };
   }
 
@@ -341,6 +346,8 @@ export class InvidiousPlaybackClient {
 
   reportPlaybackError(error) {
     this.lastError = error?.message || String(error);
+    if (this.currentContext === 'playlist') this.currentContext = null;
+    this.onPlaybackError(error);
     this.logger.error("[community-playlist] Invidious playlist auto-advance failed:", error);
     this.onPlaybackError(error);
   }
