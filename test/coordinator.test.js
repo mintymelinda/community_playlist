@@ -67,7 +67,7 @@ function createCoordinatorWithInvidious() {
   const timers = { setInterval: () => 1, clearInterval: () => {} };
   const logger = { info() {}, warn() {}, error() {} };
   const coordinator = new PlaybackCoordinator({
-    spotify, store, playlistUri, playlistId: 'playlist1', deviceId, timers, logger
+    provider: spotify, store, playlistUri, playlistId: 'playlist1', deviceId, timers, logger
   });
   return { coordinator, spotify, store };
 }
@@ -77,7 +77,7 @@ test('assertReady allows headless startup without an active Invidious player or 
   spotify.current = null;
   const store = new QueueStore(new MemoryStorage());
   const coordinator = new PlaybackCoordinator({
-    spotify, store, playlistUri: '', playlistId: '',
+    provider: spotify, store, playlistUri: '', playlistId: '',
     timers: { setInterval: () => 1, clearInterval: () => {} },
     logger: { info() {}, warn() {}, error() {} }
   });
@@ -139,7 +139,7 @@ function createCoordinator(options = {}) {
   const timers = { setInterval: () => 1, clearInterval: () => {} };
   const logger = { info() {}, warn() {}, error() {} };
   const coordinator = new PlaybackCoordinator({
-    spotify, store, playlistUri, playlistId: 'playlist1', timers, logger, ...coordinatorOptions
+    provider: spotify, store, playlistUri, playlistId: 'playlist1', timers, logger, ...coordinatorOptions
   });
   // Most legacy coordinator tests exercise request playback after a natural
   // playlist boundary. Model that boundary explicitly rather than making
@@ -188,7 +188,7 @@ test('discovers the broadcaster active playlist when no playlist is configured',
   const spotify = new FakeInvidious();
   const store = new QueueStore(new MemoryStorage());
   const coordinator = new PlaybackCoordinator({
-    spotify, store, playlistUri: '', playlistId: '',
+    provider: spotify, store, playlistUri: '', playlistId: '',
     timers: { setInterval: () => 1, clearInterval: () => {} },
     logger: { info() {}, warn() {}, error() {} }
   });
@@ -750,7 +750,7 @@ test('recovers an active request after reload when Invidious still plays that re
   const spotify = new FakeInvidious();
   const firstStore = new QueueStore(storage);
   const firstCoordinator = new PlaybackCoordinator({
-    spotify, store: firstStore, playlistUri, playlistId: 'playlist1',
+    provider: spotify, store: firstStore, playlistUri, playlistId: 'playlist1',
     timers: { setInterval: () => 1, clearInterval() {} },
     logger: { info() {}, warn() {}, error() {} }
   });
@@ -765,7 +765,7 @@ test('recovers an active request after reload when Invidious still plays that re
   firstCoordinator.started = false;
   const reloadedStore = new QueueStore(storage);
   const reloadedCoordinator = new PlaybackCoordinator({
-    spotify, store: reloadedStore, playlistUri, playlistId: 'playlist1',
+    provider: spotify, store: reloadedStore, playlistUri, playlistId: 'playlist1',
     timers: { setInterval: () => 2, clearInterval() {} },
     logger: { info() {}, warn() {}, error() {} }
   });
@@ -784,7 +784,7 @@ test('recovers by advancing to the next viewer request if Invidious already resu
   const spotify = new FakeInvidious();
   const firstStore = new QueueStore(storage);
   const firstCoordinator = new PlaybackCoordinator({
-    spotify, store: firstStore, playlistUri, playlistId: 'playlist1',
+    provider: spotify, store: firstStore, playlistUri, playlistId: 'playlist1',
     timers: { setInterval: () => 1, clearInterval() {} },
     logger: { info() {}, warn() {}, error() {} }
   });
@@ -816,7 +816,7 @@ test('recovers by advancing to the next viewer request if Invidious already resu
 
   const reloadedStore = new QueueStore(storage);
   const reloadedCoordinator = new PlaybackCoordinator({
-    spotify, store: reloadedStore, playlistUri, playlistId: 'playlist1',
+    provider: spotify, store: reloadedStore, playlistUri, playlistId: 'playlist1',
     timers: { setInterval: () => 2, clearInterval() {} },
     logger: { info() {}, warn() {}, error() {} }
   });
@@ -841,7 +841,7 @@ test('hands off an active request with no persisted playlist snapshot after relo
 
   const reloadedStore = new QueueStore(storage);
   const coordinator = new PlaybackCoordinator({
-    spotify, store: reloadedStore, playlistUri, playlistId: 'playlist1',
+    provider: spotify, store: reloadedStore, playlistUri, playlistId: 'playlist1',
     timers: { setInterval: () => 1, clearInterval() {} },
     logger: { info() {}, warn() {}, error() {} }
   });
@@ -883,7 +883,7 @@ test('hands off without replay when reload finds an unrelated Invidious track or
 
     const reloadedStore = new QueueStore(storage);
     const coordinator = new PlaybackCoordinator({
-      spotify, store: reloadedStore, playlistUri, playlistId: 'playlist1',
+    provider: spotify, store: reloadedStore, playlistUri, playlistId: 'playlist1',
       timers: { setInterval: () => 1, clearInterval() {} },
       logger: { info() {}, warn() {}, error() {} }
     });
