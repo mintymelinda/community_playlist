@@ -142,6 +142,7 @@ class CommunityPlaylistApp {
       this.eventSub?.stop();
       this.eventSub = null;
       this.coordinator.stop();
+      this.provider.stopPlayback();
       this.started = false;
       await this.debugError('startup-' + (this.startupStage || 'unknown'), error);
       await this.releaseControllerLock();
@@ -272,6 +273,7 @@ class CommunityPlaylistApp {
     this.eventSub?.stop();
     this.redemptionProcessor.dispose();
     this.coordinator.stop();
+    this.provider.stopPlayback();
     this.started = false;
     await this.releaseControllerLock();
     console.info('[community-playlist] Controller stopped.');
