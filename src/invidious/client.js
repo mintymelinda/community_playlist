@@ -277,9 +277,15 @@ export class InvidiousPlaybackClient {
 
   async startPlaylist(offset = 0) {
     await this.getPlaylistItems(this.playlistId);
-    this.currentIndex = Math.max(-1, Number(offset) - 1);
+    const startOffset = Math.max(0, Math.min(this.playlistTracks.length - 1, Number(offset) || 0));
+    this.currentIndex = startOffset - 1;
     this.currentContext = "playlist";
     await this.advancePlaylist();
+    if (this.currentIndex >= this.playlistTracks.length && startOffset > 0) {
+      this.currentIndex = -1;
+      this.currentContext = "playlist";
+      await this.advancePlaylist();
+    }
     if (this.currentIndex >= this.playlistTracks.length) {
       throw new Error("The configured YouTube playlist contains no playable videos.");
     }
@@ -311,7 +317,17 @@ export class InvidiousPlaybackClient {
 
   async skipToNext() {
     if (this.currentContext !== "playlist") return false;
-    return this.playPlaylistAt(this.playlistUri, this.currentIndex + 1);
+    if (this.currentIndex + 1 < this.playlistTracks.length) {
+      return this.playPlaylistAt(this.playlistUri, this.currentIndex + 1);
+    }
+    this.currentIndex = this.playlistTracks.length;
+    this.onPlaylistIndex(this.currentIndex);
+    const duration = Number(this.currentItem?.durationMs) / 1000 || Number(this.player.duration) || 0;
+    if (duration > 0) {
+      try { this.player.currentTime = duration; } catch {}
+    }
+    this.player.pause();
+    return this.getPlaybackState();
   }
 
   async getQueue() {
@@ -359,6 +375,5 @@ export class InvidiousPlaybackClient {
     if (this.currentContext === 'playlist') this.currentContext = null;
     this.onPlaybackError(error);
     this.logger.error("[community-playlist] Invidious playlist auto-advance failed:", error);
-    this.onPlaybackError(error);
   }
 }
