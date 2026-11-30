@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryStorage, QueueStore } from '../src/lib/queue-store.js';
 import { PlaybackCoordinator } from '../src/playback/coordinator.js';
-import { SpotifyClient } from '../src/spotify/client.js';
 
-const playlistUri = 'spotify:playlist:playlist1';
+const playlistUri = 'invidious:playlist:playlist1';
 const deviceId = 'device-1';
 const currentTrack = {
-  uri: 'spotify:track:current',
+  uri: 'youtube:video:current',
   duration_ms: 180000,
   name: 'Natural track'
 };
@@ -21,19 +20,19 @@ function createCoordinator({ waiting = false } = {}) {
     progress_ms: 30000
   };
   const calls = [];
-  const spotify = {
+  const provider = {
     async getPlaybackState() { return structuredClone(playback); },
     async skipToNext(targetDevice) { calls.push(targetDevice); }
   };
   const store = new QueueStore(new MemoryStorage());
   if (waiting) {
     store.update(state => {
-      state.pending.push({ id: 'viewer-request', uri: 'spotify:track:requested' });
+      state.pending.push({ id: 'viewer-request', uri: 'youtube:video:requested' });
       state.snapshot = {
         playlistUri,
         deviceId,
         currentTrackUri: currentTrack.uri,
-        nextTrackUri: 'spotify:track:next',
+        nextTrackUri: 'youtube:video:next',
         nextOffset: 1,
         playlistLength: 3,
         capturedAt: Date.now()
@@ -42,7 +41,7 @@ function createCoordinator({ waiting = false } = {}) {
     });
   }
   const coordinator = new PlaybackCoordinator({
-    spotify,
+    provider,
     store,
     playlistUri,
     playlistId: 'playlist1',
@@ -52,7 +51,7 @@ function createCoordinator({ waiting = false } = {}) {
   return { coordinator, store, calls };
 }
 
-test('!skip advances an ordinary Spotify playlist track when no viewer request is active', async () => {
+test('!skip advances an ordinary YouTube playlist track when no viewer request is active', async () => {
   const { coordinator, calls, store } = createCoordinator();
 
   assert.equal(await coordinator.skip(), true);
@@ -69,58 +68,3 @@ test('!skip advances the natural playlist track while viewer requests are waitin
   assert.deepEqual(store.get().pending.map(item => item.id), ['viewer-request']);
 });
 
-test('SpotifyClient sends the Connect skip-to-next command to the selected device', async () => {
-  let request;
-  const client = new SpotifyClient({
-    auth: { getAccessToken: async () => 'access' },
-    fetchImpl: async (url, options) => {
-      request = { url, options };
-      return new Response(null, { status: 204 });
-    }
-  });
-
-  await client.skipToNext(deviceId);
-
-  assert.equal(request.url, 'https://api.spotify.com/v1/me/player/next?device_id=device-1');
-  assert.equal(request.options.method, 'POST');
-});
-
-test('SpotifyClient skips an unavailable top search result and selects the next playable track', async () => {
-  let requestedUrl;
-  const client = new SpotifyClient({
-    auth: { getAccessToken: async () => 'access' },
-    fetchImpl: async url => {
-      requestedUrl = url;
-      return Response.json({
-        tracks: {
-          items: [
-            {
-              id: 'unavailable-track',
-              uri: 'spotify:track:unavailable-track',
-              type: 'track',
-              name: 'Unavailable edition',
-              artists: [{ name: 'Artist' }],
-              duration_ms: 180000,
-              is_playable: false
-            },
-            {
-              id: 'playable-track',
-              uri: 'spotify:track:playable-track',
-              type: 'track',
-              name: 'Playable edition',
-              artists: [{ name: 'Artist' }],
-              duration_ms: 180000,
-              is_playable: true
-            }
-          ]
-        }
-      });
-    }
-  });
-
-  const track = await client.resolveTrack('Song by Artist');
-
-  assert.match(requestedUrl, /limit=10/);
-  assert.equal(track.uri, 'spotify:track:playable-track');
-  assert.equal(track.name, 'Playable edition');
-});

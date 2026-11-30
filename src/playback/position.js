@@ -1,6 +1,6 @@
 export function resolveNextPlaylistOffset({ playlistTracks, currentTrackUri, upcomingTracks, shuffle = false }) {
   if (!Array.isArray(playlistTracks) || !playlistTracks.length) {
-    throw new Error('The configured Spotify playlist has no readable items.');
+    throw new Error('The configured Invidious playlist has no readable items.');
   }
 
   const currentIndices = [];
@@ -10,12 +10,12 @@ export function resolveNextPlaylistOffset({ playlistTracks, currentTrackUri, upc
 
   const queueItems = Array.isArray(upcomingTracks) ? upcomingTracks : [];
   if (queueItems.some(item => !item?.uri)) {
-    throw new Error('Spotify upcoming queue contains an item without a usable URI. Refusing to interrupt playback.');
+    throw new Error('Invidious upcoming queue contains an item without a usable URI. Refusing to interrupt playback.');
   }
   const queueUris = queueItems.map(item => item.uri);
   const playlistUris = new Set(playlistTracks.map(item => item?.uri).filter(Boolean));
 
-  // When shuffle is enabled, Spotify's queue order is authoritative. The first
+  // When shuffle is enabled, Invidious's queue order is authoritative. The first
   // queued item identifies the playlist offset to restore, but only if that
   // item occurs once and the queue contains no manually queued foreign items.
   if (shuffle) {
@@ -28,10 +28,10 @@ export function resolveNextPlaylistOffset({ playlistTracks, currentTrackUri, upc
           return { nextOffset: playlistTracks.length, nextTrackUri: null };
         }
       }
-      throw new Error('Spotify upcoming queue does not identify the next shuffled playlist item. Refusing to interrupt playback.');
+      throw new Error('Invidious upcoming queue does not identify the next shuffled playlist item. Refusing to interrupt playback.');
     }
     if (queueUris.some(uri => !playlistUris.has(uri))) {
-      throw new Error('Spotify upcoming queue contains items outside the configured playlist. Refusing to interrupt playback.');
+      throw new Error('Invidious upcoming queue contains items outside the configured playlist. Refusing to interrupt playback.');
     }
 
     const nextTrackUri = queueUris[0];
@@ -50,8 +50,8 @@ export function resolveNextPlaylistOffset({ playlistTracks, currentTrackUri, upc
   }
 
   // With shuffle off, find the playlist offset whose playable suffix matches
-  // Spotify's full upcoming queue. This does not require the current playback
-  // URI itself to match the playlist: Spotify can report a relinked/alternate
+  // Invidious's full upcoming queue. This does not require the current playback
+  // URI itself to match the playlist: Invidious can report a relinked/alternate
   // current item while the playlist context and continuation remain valid.
   if (queueUris.length) {
     const candidates = [];
@@ -70,9 +70,9 @@ export function resolveNextPlaylistOffset({ playlistTracks, currentTrackUri, upc
 
     if (candidates.length === 1) return candidates[0];
     if (candidates.length > 1) {
-      throw new Error('Spotify upcoming queue matches more than one playlist position. Refusing to interrupt playback.');
+      throw new Error('Invidious upcoming queue matches more than one playlist position. Refusing to interrupt playback.');
     }
-    throw new Error('Spotify upcoming queue does not match an unambiguous continuation of the configured playlist. Refusing to interrupt playback.');
+    throw new Error('Invidious upcoming queue does not match an unambiguous continuation of the configured playlist. Refusing to interrupt playback.');
   }
 
   // An empty queue is only safe to interpret as end-of-playlist when the
@@ -86,5 +86,5 @@ export function resolveNextPlaylistOffset({ playlistTracks, currentTrackUri, upc
     }
   }
 
-  throw new Error('Spotify upcoming queue does not identify the next playlist item, and the current item cannot establish an unambiguous end position.');
+  throw new Error('Invidious upcoming queue does not identify the next playlist item, and the current item cannot establish an unambiguous end position.');
 }

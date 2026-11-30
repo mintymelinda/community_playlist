@@ -2,12 +2,20 @@ import { SerialExecutor } from '../lib/serial.js';
 import { resolveNextPlaylistOffset } from './position.js';
 
 function playlistIdFromUri(uri) {
-  const match = String(uri || '').match(/(?:spotify:playlist:|open[.]spotify[.]com\/playlist\/)([A-Za-z0-9]+)/i);
-  return match?.[1] || '';
+  const value = String(uri || '');
+  const match = value.match(/invidious:playlist:([A-Za-z0-9_-]+)/i);
+  if (match) return match[1];
+  try {
+    const url = new URL(value);
+    if (['youtube.com', 'www.youtube.com', 'music.youtube.com'].includes(url.hostname.toLowerCase())) {
+      return url.searchParams.get('list') || '';
+    }
+  } catch {}
+  return '';
 }
 
 function trackUri(state) {
-  // Spotify can play a market-available replacement for the requested track.
+  // Invidious can play a market-available replacement for the requested track.
   // In that case item.uri is the playable replacement and linked_from.uri is
   // the original URI supplied by the request/playlist.
   return state?.item?.linked_from?.uri || state?.item?.uri || null;
@@ -17,7 +25,7 @@ function trackUri(state) {
 
 export class PlaybackCoordinator {
   constructor({
-    spotify,
+    provider,
     store,
     playlistUri,
     playlistId,
@@ -29,7 +37,7 @@ export class PlaybackCoordinator {
     onError = () => {},
     timers = globalThis
   }) {
-    this.spotify = spotify;
+    this.provider = provider;
     this.store = store;
     this.playlistUri = playlistUri;
     this.playlistId = playlistId;
@@ -62,28 +70,28 @@ export class PlaybackCoordinator {
     let playback = null;
 
     try {
-      playback = await this.spotify.getPlaybackState();
+      playback = await this.provider.getPlaybackState();
     } catch (error) {
-      // Some Spotify player-state responses report 403 when there is no
-      // active Connect player. Confirm that there is no active device before
+      // Some playback providers report 403 when no player is active. Confirm that
+      // no player is active before
       // treating that response as an idle player state; preserve other 403s.
-      if (error.status !== 403 || typeof this.spotify.getDevices !== 'function') throw error;
-      const devices = await this.spotify.getDevices();
+      if (error.status !== 403 || typeof this.provider.getDevices !== 'function') throw error;
+      const devices = await this.provider.getDevices();
       if (devices.some(device => device?.is_active)) throw error;
       playback = null;
     }
 
     const hasActivePlayer = Boolean(playback?.device?.id);
     if (!hasActivePlayer) {
-      // A headless OBS controller must be allowed to start before Spotify is
+      // A headless OBS controller must be allowed to start before Invidious is
       // opened. The first request will capture the playlist/device once a
       // player becomes active; pending requests remain queued in the meantime.
       const playlistId = this.playlistId || playlistIdFromUri(state.snapshot?.playlistUri);
       let playlistTrackCount = 0;
       if (playlistId) {
-        const playlistTracks = await this.spotify.getPlaylistItems(playlistId);
+        const playlistTracks = await this.provider.getPlaylistItems(playlistId);
         if (!Array.isArray(playlistTracks) || playlistTracks.length === 0) {
-          throw new Error('The Spotify playlist loaded no tracks and is not ready to receive requests.');
+          throw new Error('The Invidious playlist loaded no tracks and is not ready to receive requests.');
         }
         playlistTrackCount = playlistTracks.length;
       }
@@ -96,42 +104,42 @@ export class PlaybackCoordinator {
     }
 
     if (!playback.is_playing) {
-      throw new Error('Spotify has an active player, but it is paused. Start the playlist before accepting requests.');
+      throw new Error('Invidious has an active player, but it is paused. Start the playlist before accepting requests.');
     }
 
     const expectedDeviceId = state.snapshot?.deviceId || this.configuredDeviceId || playback.device.id;
     if (playback.device.id !== expectedDeviceId) {
-      throw new Error('Spotify playback is active on a different device than the controller is configured to use.');
+      throw new Error('Invidious playback is active on a different device than the controller is configured to use.');
     }
 
     const playlistId = this.playlistId || playlistIdFromUri(state.snapshot?.playlistUri) || playlistIdFromUri(playback.context?.uri);
     if (playlistId && !this.playlistId) {
       this.playlistId = playlistId;
-      this.playlistUri = 'spotify:playlist:' + playlistId;
+      this.playlistUri = 'invidious:playlist:' + playlistId;
     }
     if (!playlistId) {
-      throw new Error('No Spotify playlist is loaded. Start the playlist you want to return to after viewer requests.');
+      throw new Error('No Invidious playlist is loaded. Start the playlist you want to return to after viewer requests.');
     }
 
-    const playlistTracks = await this.spotify.getPlaylistItems(playlistId);
+    const playlistTracks = await this.provider.getPlaylistItems(playlistId);
     if (!Array.isArray(playlistTracks) || playlistTracks.length === 0) {
-      throw new Error('The Spotify playlist loaded no tracks and is not ready to receive requests.');
+      throw new Error('The Invidious playlist loaded no tracks and is not ready to receive requests.');
     }
 
     if (!state.snapshot) {
       if (!this.matchesPlaylistContext(playback)) {
-        throw new Error('The active Spotify player is not playing the configured playlist.');
+        throw new Error('The active Invidious player is not playing the configured playlist.');
       }
       if (playback.repeat_state !== 'off') {
-        throw new Error('Turn Spotify repeat off before using viewer requests.');
+        throw new Error('Turn Invidious repeat off before using viewer requests.');
       }
       const currentUri = trackUri(playback);
-      if (!currentUri) throw new Error('Spotify did not report the current playlist track.');
+      if (!currentUri) throw new Error('Invidious did not report the current playlist track.');
       const currentTrackIsLoaded = playlistTracks.some(item =>
         (item?.linked_from?.uri || item?.uri) === currentUri
       );
       if (!currentTrackIsLoaded) {
-        throw new Error('The active Spotify track was not found in the loaded playlist.');
+        throw new Error('The active Invidious track was not found in the loaded playlist.');
       }
     }
 
@@ -168,7 +176,7 @@ export class PlaybackCoordinator {
 
     // Queue mutation belongs inside the same executor as playback transitions.
     // Otherwise a redemption can change persisted queue state while an earlier
-    // play command is still awaiting Spotify confirmation.
+    // play command is still awaiting Invidious confirmation.
     return this.serial.run(async () => {
       if (this.store.containsRequest(request.id)) {
         this.logger.info('[community-playlist] Duplicate queue request ignored.', {
@@ -202,7 +210,7 @@ export class PlaybackCoordinator {
     if (!durationMs) return false;
 
     // A playlist-context player-state response is not enough to prove that a
-    // viewer request ended: Spotify can briefly return a stale playlist item
+    // viewer request ended: Invidious can briefly return a stale playlist item
     // after accepting a direct track play. Require progress observed on the
     // active request to be close to its duration before treating the saved
     // playlist continuation as a natural completion.
@@ -213,9 +221,9 @@ export class PlaybackCoordinator {
   async getTrackMetadata(uri) {
     if (!this.trackMetadataCache.has(uri)) {
       const lookup = Promise.resolve()
-        .then(() => this.spotify.getTrack(uri))
+        .then(() => this.provider.getTrack(uri))
         .catch(error => {
-          this.logger.warn('[community-playlist] Could not resolve Spotify playable-track metadata.', {
+          this.logger.warn('[community-playlist] Could not resolve Invidious playable-track metadata.', {
             playableUri: uri, error: error.message
           });
           throw error;
@@ -232,7 +240,7 @@ export class PlaybackCoordinator {
     const expectedIsrc = String(request.isrc || '').trim().toUpperCase();
     if (!expectedIsrc) return false;
 
-    // The Spotify player-state endpoint omits external_ids. Resolve the
+    // The playback state does not include recording identifiers. Resolve the
     // playable URI through GET /tracks/{id}, and cache the result so polling
     // does not repeatedly hit the metadata endpoint.
     const playableUri = state.item.uri;
@@ -250,7 +258,7 @@ export class PlaybackCoordinator {
   async skip() {
     return this.serial.run(async () => {
       const state = this.store.get();
-      const current = await this.spotify.getPlaybackState();
+      const current = await this.provider.getPlaybackState();
       if (!current || !current.device?.id) return false;
 
       if (!state.active) {
@@ -264,7 +272,7 @@ export class PlaybackCoordinator {
 
         const expectedDeviceId = state.snapshot?.deviceId || this.configuredDeviceId || current.device.id;
         if (current.device.id !== expectedDeviceId) {
-          this.handoff('Spotify changed playback devices before the playlist skip command could be applied.');
+          this.handoff('Invidious changed playback devices before the playlist skip command could be applied.');
           return false;
         }
 
@@ -279,10 +287,10 @@ export class PlaybackCoordinator {
           }
         }
 
-        if (typeof this.spotify.skipToNext !== 'function') {
-          throw new Error('Spotify skip-to-next is unavailable in this client.');
+        if (typeof this.provider.skipToNext !== 'function') {
+          throw new Error('Invidious skip-to-next is unavailable in this client.');
         }
-        await this.spotify.skipToNext(expectedDeviceId);
+        await this.provider.skipToNext(expectedDeviceId);
         this.logger.info('[community-playlist] Skipped the broadcaster playlist track.', {
           deviceId: expectedDeviceId,
           currentTrackUri: trackUri(current),
@@ -313,7 +321,7 @@ export class PlaybackCoordinator {
     if (!contextId || (this.playlistId && contextId !== this.playlistId)) return false;
     if (!this.playlistId) {
       this.playlistId = contextId;
-      this.playlistUri = 'spotify:playlist:' + contextId;
+      this.playlistUri = 'invidious:playlist:' + contextId;
     }
     return true;
   }
@@ -322,9 +330,9 @@ export class PlaybackCoordinator {
     return this.serial.run(async () => {
       const state = this.store.get();
       if (state.mode !== 'handoff') return false;
-      const current = await this.spotify.getPlaybackState();
+      const current = await this.provider.getPlaybackState();
       if (!current || !this.matchesPlaylistContext(current) || !current.is_playing) {
-        throw new Error('Resume requires the broadcaster\'s active Spotify playlist to be playing again.');
+        throw new Error('Resume requires the broadcaster\'s active Invidious playlist to be playing again.');
       }
       this.store.update(next => {
         next.mode = 'idle';
@@ -337,47 +345,40 @@ export class PlaybackCoordinator {
   }
 
   async captureSnapshot() {
-    const playback = await this.spotify.getPlaybackState();
-    if (!playback || !playback.is_playing) {
-      throw new Error('Start a Spotify playlist on the active Connect device before accepting requests.');
+    const playback = await this.provider.getPlaybackState();
+    if (!playback || (!playback.is_playing && !(playback.context?.type === 'playlist' && Number(playback.item?.duration_ms) > 0 && Number(playback.progress_ms) >= Number(playback.item.duration_ms) - 2000))) {
+      throw new Error('Start the configured YouTube playlist before accepting requests.');
     }
-    if (!playback.device?.id) throw new Error('Spotify did not report an active playback device.');
+    if (!playback.device?.id) throw new Error('Invidious did not report an active playback device.');
     const deviceId = this.configuredDeviceId || playback.device.id;
     if (playback.device.id !== deviceId) {
-      throw new Error('The configured Spotify device is not the active playback device.');
+      throw new Error('The configured Invidious device is not the active playback device.');
     }
     if (!this.matchesPlaylistContext(playback)) {
-      throw new Error('A Spotify playlist must be the active playback context. Start the playlist you want to return to after viewer requests.');
+      throw new Error('An Invidious playlist must be the active playback context. Start the playlist you want to return to after viewer requests.');
     }
     if (playback.repeat_state !== 'off') {
-      throw new Error('Turn Spotify repeat off before using viewer requests.');
+      throw new Error('Turn Invidious repeat off before using viewer requests.');
     }
     const currentUri = trackUri(playback);
-    if (!currentUri) throw new Error('Spotify did not report the current playlist track.');
+    if (!currentUri) throw new Error('Invidious did not report the current playlist track.');
 
     const [playlistTracks, upcoming] = await Promise.all([
-      this.spotify.getPlaylistItems(this.playlistId),
-      this.spotify.getQueue()
+      this.provider.getPlaylistItems(this.playlistId),
+      this.provider.getQueue()
     ]);
-    const position = resolveNextPlaylistOffset({
-      playlistTracks,
-      currentTrackUri: currentUri,
-      upcomingTracks: upcoming,
-      shuffle: playback.shuffle_state === true
-    });
+    const playlistEnded = playback.context?.type === 'playlist' && Number(playback.context.index) >= playlistTracks.length;
+    const position = playlistEnded
+      ? { nextOffset: 0, nextTrackUri: playlistTracks[0]?.uri || null }
+      : resolveNextPlaylistOffset({
+        playlistTracks,
+        currentTrackUri: currentUri,
+        upcomingTracks: upcoming,
+        shuffle: playback.shuffle_state === true
+      });
     const followingTrackUri = upcoming[1]?.uri ||
       playlistTracks.slice(position.nextOffset + 1).find(item => item?.uri)?.uri || null;
-    let nextTrackIsrc = playlistTracks[position.nextOffset]?.isrc || null;
-    if (!nextTrackIsrc && position.nextTrackUri) {
-      try {
-        nextTrackIsrc = (await this.spotify.getTrack(position.nextTrackUri))?.isrc || null;
-      } catch (error) {
-        this.logger.warn('[community-playlist] Could not resolve saved playlist continuation ISRC; exact-URI confirmation will still be used.', {
-          uri: position.nextTrackUri,
-          error: error.message
-        });
-      }
-    }
+    const nextTrackIsrc = null;
 
     return {
       playlistUri: this.playlistUri,
@@ -402,7 +403,7 @@ export class PlaybackCoordinator {
     if (state.mode === 'waiting-for-playlist') return;
     // Dispatch is allowed only at a known queue boundary. If an active request
     // disappears without an explicit skip/completion transition, do not let a
-    // later redemption overwrite Spotify playback.
+    // later redemption overwrite Invidious playback.
     const dispatchableModes = ['idle', 'request-complete', 'skipping'];
     if (state.active || !dispatchableModes.includes(state.mode)) {
       if (state.pending.length) {
@@ -445,7 +446,7 @@ export class PlaybackCoordinator {
     });
 
     const playAttemptId = this.instanceId + ':' + (++this.operationSequence);
-    this.logger.info('[community-playlist] Issuing Spotify play command.', {
+    this.logger.info('[community-playlist] Issuing Invidious play command.', {
       controllerInstance: this.instanceId,
       playAttemptId,
       requestId: request.id,
@@ -454,12 +455,12 @@ export class PlaybackCoordinator {
       state: this.queueDiagnosticState()
     });
     try {
-      await this.spotify.playTrack(request.uri, snapshot.deviceId);
-      this.logger.info('[community-playlist] Spotify accepted play command; beginning playback confirmation.', {
+      await this.provider.playTrack(request.uri, snapshot.deviceId);
+      this.logger.info('[community-playlist] Invidious accepted play command; beginning playback confirmation.', {
         controllerInstance: this.instanceId, playAttemptId, requestId: request.id
       });
       const confirmed = await this.waitForTrack(request.uri, snapshot.deviceId, { requestId: request.id, playAttemptId, expectedIsrc: request.isrc });
-      if (!confirmed) throw new Error('Spotify accepted the play command but the requested track was not confirmed.');
+      if (!confirmed) throw new Error('Invidious accepted the play command but the requested track was not confirmed.');
       this.store.update(next => {
         if (next.active?.id === request.id) {
           next.active.lastPlaybackUri = trackUri(confirmed) || request.uri;
@@ -475,7 +476,7 @@ export class PlaybackCoordinator {
       });
       this.logger.info('[community-playlist] Playing request: ' + request.title + ' (' + request.requester + ').');
     } catch (error) {
-      this.handoff('Could not confirm whether Spotify started the request. The request was preserved for manual recovery. ' + error.message);
+      this.handoff('Could not confirm whether Invidious started the request. The request was preserved for manual recovery. ' + error.message);
       throw error;
     }
   }
@@ -502,7 +503,8 @@ export class PlaybackCoordinator {
 
     while (Date.now() < deadline) {
       try {
-        const state = await this.spotify.getPlaybackState();
+        const state = await this.provider.getPlaybackState();
+        if (state?.error) { lastError = new Error(state.error); break; }
         const observedIsrc = state?.item?.external_ids?.isrc || null;
         const matchedByIsrc = Boolean(expectedIsrc && state?.item?.uri !== uri &&
           await this.trackMatchesRequest(state, { uri, isrc: expectedIsrc }));
@@ -522,7 +524,7 @@ export class PlaybackCoordinator {
             state?.is_playing === true && Date.now() >= nextQueueCheckAt) {
           nextQueueCheckAt = Date.now() + Math.max(1000, this.playbackConfirmationPollMs);
           try {
-            const queue = await this.spotify.getQueue();
+            const queue = await this.provider.getQueue();
             matchedByFollowingQueue = queue?.[0]?.uri === expectedFollowingUri;
           } catch (error) {
             lastQueueError = error.message;
@@ -547,7 +549,7 @@ export class PlaybackCoordinator {
         }
         lastState = state || null;
       } catch (error) {
-        // Spotify can briefly return an unavailable/stale player state after
+        // Invidious can briefly return an unavailable/stale player state after
         // accepting a play command. Keep polling until the bounded deadline.
         lastError = error;
       }
@@ -576,7 +578,7 @@ export class PlaybackCoordinator {
       '; item=' + String(lastState?.item?.name || 'unknown') +
       '; restriction=' + String(lastState?.item?.restrictions?.reason || 'none') + '.' +
       (lastError ? ' Last playback-state API error: ' + lastError.message : '');
-    this.logger.warn('[community-playlist] Spotify playback confirmation timed out. ' + diagnostic, {
+    this.logger.warn('[community-playlist] Invidious playback confirmation timed out. ' + diagnostic, {
       controllerInstance: this.instanceId, playAttemptId, requestId,
       expectedUri: uri, deviceId, queueState: this.queueDiagnosticState()
     });
@@ -588,16 +590,20 @@ export class PlaybackCoordinator {
     const snapshot = state.snapshot;
     if (!snapshot || !state.pending.length || state.mode !== 'waiting-for-playlist') return;
 
-    const playback = await this.spotify.getPlaybackState();
+    const playback = await this.provider.getPlaybackState();
     if (!playback) return;
+    if (playback.error) {
+      this.handoff('Invidious audio playback failed while waiting for the playlist: ' + playback.error);
+      return;
+    }
     if (playback.device?.id !== snapshot.deviceId) {
-      this.handoff('Spotify changed playback devices while waiting for the current playlist track to finish.');
+      this.handoff('Invidious changed playback devices while waiting for the current playlist track to finish.');
       return;
     }
 
     const snapshotPlaylistUri = snapshot.playlistUri || this.playlistUri;
     if (!this.matchesPlaylistContext(playback)) {
-      this.handoff('Spotify playback left the saved playlist before the current track finished. Requests were preserved.');
+      this.handoff('Invidious playback left the saved playlist before the current track finished. Requests were preserved.');
       return;
     }
 
@@ -610,7 +616,7 @@ export class PlaybackCoordinator {
       // URI equality cannot distinguish consecutive duplicate playlist items.
       // Compare the upcoming item after the candidate next track instead.
       try {
-        const queue = await this.spotify.getQueue();
+        const queue = await this.provider.getQueue();
         sameUriPlaylistAdvance = (queue?.[0]?.uri || null) === (snapshot.followingTrackUri || null);
       } catch (error) {
         this.logger.warn('[community-playlist] Could not verify a duplicate-track playlist boundary yet.', {
@@ -627,20 +633,22 @@ export class PlaybackCoordinator {
           isrc: snapshot.nextTrackIsrc || null
         }))
     ));
-    const naturallyAdvanced = Boolean(matchesNextTrack && playback.is_playing === true);
+    const skippedUnavailableEntries = playback.context?.type === 'playlist' &&
+      Number.isInteger(Number(playback.context.index)) && Number(playback.context.index) > snapshot.nextOffset;
+    const naturallyAdvanced = Boolean((matchesNextTrack || skippedUnavailableEntries) && playback.is_playing === true);
     const naturallyEndedAtPlaylistEnd = Boolean(
-      !snapshot.nextTrackUri &&
+      (!snapshot.nextTrackUri || skippedUnavailableEntries) &&
       currentUri === snapshot.currentTrackUri &&
       playback.is_playing === false &&
       Number(snapshot.currentTrackDurationMs) > 0 &&
       Number(playback.progress_ms) >= Number(snapshot.currentTrackDurationMs) - 2000
     );
-    if (currentUri === snapshot.currentTrackUri && !naturallyEndedAtPlaylistEnd && !sameUriPlaylistAdvance) return;
-    // If Spotify has advanced to the intended next item but it is paused,
+    if (currentUri === snapshot.currentTrackUri && !naturallyEndedAtPlaylistEnd && !sameUriPlaylistAdvance && !skippedUnavailableEntries) return;
+    // If Invidious has advanced to the intended next item but it is paused,
     // preserve that position and wait for playback to resume before dispatch.
     if (matchesNextTrack && !playback.is_playing) return;
     if (!naturallyAdvanced && !naturallyEndedAtPlaylistEnd) {
-      this.handoff('Spotify moved away from the expected playlist boundary while waiting for the current track to finish. Requests were preserved.');
+      this.handoff('Invidious moved away from the expected playlist boundary while waiting for the current track to finish. Requests were preserved.');
       return;
     }
 
@@ -665,11 +673,15 @@ export class PlaybackCoordinator {
       return;
     }
 
-    const playback = await this.spotify.getPlaybackState();
+    const playback = await this.provider.getPlaybackState();
     const state = this.store.get();
     const active = state.active;
     const snapshot = state.snapshot;
     if (!active || !snapshot) return;
+    if (playback?.error) {
+      this.handoff('Invidious audio playback failed during a viewer request: ' + playback.error);
+      return;
+    }
 
     if (!playback) {
       const duration = Number(active.durationMs) || 0;
@@ -680,7 +692,7 @@ export class PlaybackCoordinator {
     }
 
     if (playback.device?.id !== snapshot.deviceId) {
-      this.handoff('Spotify changed playback devices; the controller stopped controlling playback.');
+      this.handoff('Invidious changed playback devices; the controller stopped controlling playback.');
       return;
     }
 
@@ -691,7 +703,7 @@ export class PlaybackCoordinator {
     const matchesActiveRequest = await this.trackMatchesRequest(playback, active);
 
     // A viewer may request the same recording that is next in the playlist.
-    // If Spotify still reports that recording as the active item but progress
+    // If Invidious still reports that recording as the active item but progress
     // has not reached its end, keep it classified as the viewer request rather
     // than mistaking its matching URI/context for a playlist handoff.
     if (returnedToPlaylist && !(matchesActiveRequest && !this.hasNaturallyCompleted(active))) {
@@ -705,12 +717,12 @@ export class PlaybackCoordinator {
           });
           return;
         }
-        this.handoff('Spotify left the active viewer request before its natural completion could be confirmed. Remaining requests were preserved.');
+        this.handoff('Invidious left the active viewer request before its natural completion could be confirmed. Remaining requests were preserved.');
         return;
       }
 
       const hasPending = state.pending.length > 0;
-      this.logger.info('[community-playlist] Active viewer request completed; Spotify returned to the expected playlist continuation.');
+      this.logger.info('[community-playlist] Active viewer request completed; Invidious returned to the expected playlist continuation.');
       this.store.update(next => {
         next.lastRequestUri = next.active.lastPlaybackUri || next.active.uri;
         next.active = null;
@@ -737,7 +749,7 @@ export class PlaybackCoordinator {
       return;
     }
 
-    this.handoff('Spotify playback changed outside the request controller. Remaining requests were preserved.');
+    this.handoff('Invidious playback changed outside the request controller. Remaining requests were preserved.');
   }
 
   async completeActive() {
@@ -753,27 +765,30 @@ export class PlaybackCoordinator {
     const state = this.store.get();
     const snapshot = state.snapshot;
     if (!snapshot) return;
-    if (snapshot.nextOffset >= snapshot.playlistLength) {
-      this.store.update(next => {
-        next.snapshot = null;
-        next.mode = 'idle';
-      });
+
+    const playlistItems = await this.provider.getPlaylistItems(this.playlistId);
+    const restartAtBeginning = snapshot.nextOffset >= snapshot.playlistLength;
+    const restoreOffset = restartAtBeginning ? 0 : snapshot.nextOffset;
+    const restoreTrackUri = restartAtBeginning ? playlistItems[0]?.uri : snapshot.nextTrackUri;
+    const followingTrackUri = restartAtBeginning ? playlistItems[1]?.uri || null : snapshot.followingTrackUri || null;
+    if (!restoreTrackUri) {
+      this.store.update(next => { next.snapshot = null; next.mode = 'idle'; });
       return;
     }
 
-    const playback = await this.spotify.getPlaybackState();
+    const playback = await this.provider.getPlaybackState();
     if (playback && playback.device?.id !== snapshot.deviceId) {
-      this.handoff('Spotify changed playback devices before playlist restoration.');
+      this.handoff('Invidious changed playback devices before playlist restoration.');
       return;
     }
     const currentUri = trackUri(playback);
     const allowedRequestUri = state.active?.lastPlaybackUri || state.active?.uri || state.lastRequestUri;
-    if (currentUri && currentUri !== allowedRequestUri && currentUri !== snapshot.nextTrackUri) {
+    if (currentUri && currentUri !== allowedRequestUri && currentUri !== restoreTrackUri && currentUri !== snapshot.nextTrackUri) {
       this.handoff('Playback changed manually before playlist restoration; leaving it untouched.');
       return;
     }
     const snapshotPlaylistUri = snapshot.playlistUri || this.playlistUri;
-    if (currentUri === snapshot.nextTrackUri && this.matchesPlaylistContext(playback)) {
+    if (currentUri === restoreTrackUri && this.matchesPlaylistContext(playback)) {
       this.store.update(next => {
         next.snapshot = null;
         next.mode = 'idle';
@@ -781,20 +796,40 @@ export class PlaybackCoordinator {
       return;
     }
 
-    await this.spotify.playPlaylistAt(snapshotPlaylistUri, snapshot.nextOffset, snapshot.deviceId);
-    const restored = await this.waitForTrack(snapshot.nextTrackUri, snapshot.deviceId, {
+    try {
+      await this.provider.playPlaylistAt(snapshotPlaylistUri, restoreOffset, snapshot.deviceId);
+    } catch (error) {
+      if (![400, 403, 404, 422].includes(Number(error.status)) || typeof this.provider.advancePlaylist !== 'function') throw error;
+      this.provider.currentIndex = restoreOffset - 1;
+      this.provider.currentContext = 'playlist';
+      await this.provider.advancePlaylist();
+    }
+    const advancedPastUnavailable = Number(this.provider.currentIndex) > restoreOffset;
+    const endedAfterUnavailable = Number(this.provider.currentIndex) >= snapshot.playlistLength;
+    const currentPlayback = await this.provider.getPlaybackState();
+    if (advancedPastUnavailable && currentPlayback?.context?.type === 'playlist' && currentPlayback.is_playing) {
+      this.store.update(next => { next.snapshot = null; next.mode = 'idle'; next.lastError = null; });
+      this.logger.info('[community-playlist] Restored playlist after skipping an unavailable video.');
+      return;
+    }
+    if (endedAfterUnavailable && currentPlayback?.context?.type === 'playlist' && !currentPlayback.is_playing) {
+      this.store.update(next => { next.snapshot = null; next.mode = 'idle'; next.lastError = null; });
+      this.logger.info('[community-playlist] Playlist continuation ended because no later videos were playable.');
+      return;
+    }
+    const restored = await this.waitForTrack(restoreTrackUri, snapshot.deviceId, {
       expectedIsrc: snapshot.nextTrackIsrc || null,
       expectedContextUri: snapshotPlaylistUri,
-      expectedFollowingUri: snapshot.followingTrackUri || null,
+      expectedFollowingUri: followingTrackUri,
       allowAnyPlaylistTrack: snapshot.shuffle === true
     });
-    if (!restored) throw new Error('Spotify did not confirm the expected playlist continuation.');
+    if (!restored) throw new Error('Invidious did not confirm the expected playlist continuation.');
     this.store.update(next => {
       next.snapshot = null;
       next.mode = 'idle';
       next.lastError = null;
     });
-    this.logger.info('[community-playlist] Restored playlist at offset ' + snapshot.nextOffset + '.');
+    this.logger.info('[community-playlist] Restored playlist at offset ' + restoreOffset + '.');
   }
 
   handoff(reason) {
@@ -812,7 +847,7 @@ export class PlaybackCoordinator {
     const state = this.store.get();
     if (!this.playlistId && state.snapshot?.playlistUri) {
       this.playlistId = playlistIdFromUri(state.snapshot.playlistUri);
-      if (this.playlistId) this.playlistUri = 'spotify:playlist:' + this.playlistId;
+      if (this.playlistId) this.playlistUri = 'invidious:playlist:' + this.playlistId;
     }
     if (!state.active) {
       if (state.snapshot && state.mode === 'waiting-for-playlist' && state.pending.length) {
@@ -830,7 +865,7 @@ export class PlaybackCoordinator {
         return;
       }
       if (state.pending.length) {
-        this.store.update(next => { next.mode = 'waiting-for-playlist'; });
+        await this.pump();
         return;
       }
       return;
@@ -846,7 +881,7 @@ export class PlaybackCoordinator {
       return;
     }
 
-    const playback = await this.spotify.getPlaybackState();
+    const playback = await this.provider.getPlaybackState();
     const returnedToPlaylist = playback?.device?.id === state.snapshot.deviceId &&
       trackUri(playback) === state.snapshot.nextTrackUri &&
       this.matchesPlaylistContext(playback);

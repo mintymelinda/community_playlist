@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { MemoryStorage } from '../src/lib/queue-store.js';
 import { TokenStore } from '../src/lib/token-store.js';
 import { TwitchAuth } from '../src/auth/twitch-auth.js';
-import { SpotifyAuth } from '../src/auth/spotify-auth.js';
-import { SpotifyClient } from '../src/spotify/client.js';
 
 function jsonResponse(value, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -99,28 +97,6 @@ test('TwitchAuth binds the browser default fetch receiver when validating a toke
     const identity = await auth.validate();
     assert.equal(called, true);
     assert.equal(identity.user_id, 'broadcaster-1');
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test('SpotifyClient binds the browser default fetch receiver', async () => {
-  const originalFetch = globalThis.fetch;
-  let called = false;
-  globalThis.fetch = async function (url, options = {}) {
-    assert.equal(this, globalThis, 'default fetch must be invoked with the global receiver');
-    assert.equal(url, 'https://api.spotify.com/v1/me/player/devices');
-    assert.equal(options.headers.Authorization, 'Bearer spotify-access');
-    called = true;
-    return jsonResponse({ devices: [] });
-  };
-
-  try {
-    const client = new SpotifyClient({
-      auth: { getAccessToken: async () => 'spotify-access' }
-    });
-    assert.deepEqual(await client.getDevices(), []);
-    assert.equal(called, true);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -257,62 +233,3 @@ test('Twitch refresh stores the rotated single-use refresh token', async () => {
   assert.equal(tokenStore.load().refreshToken, 'new-refresh');
 });
 
-test('Spotify PKCE authorization stores verifier/state and redirects with S256', async () => {
-  const tokenStore = new TokenStore(new MemoryStorage(), 'spotify');
-  const pkceStore = new TokenStore(new MemoryStorage(), 'pkce');
-  let redirectedTo = '';
-  const auth = new SpotifyAuth({
-    clientId: 'spotify-client',
-    redirectUri: 'https://example.test/controller/',
-    scopes: ['user-read-playback-state'],
-    tokenStore,
-    pkceStore,
-    locationRef: {
-      href: 'https://example.test/controller/',
-      pathname: '/controller/',
-      assign(url) { redirectedTo = url; }
-    },
-    historyRef: { replaceState() {} }
-  });
-
-  await auth.beginAuthorization();
-  const url = new URL(redirectedTo);
-  const pending = pkceStore.load();
-  assert.equal(url.origin + url.pathname, 'https://accounts.spotify.com/authorize');
-  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
-  assert.equal(url.searchParams.get('state'), pending.state);
-  assert.equal(pending.verifier.length > 40, true);
-  assert.equal(url.searchParams.get('code_challenge').length, 43);
-});
-
-test('Spotify refresh accepts token rotation and preserves the new refresh token', async () => {
-  const tokenStore = new TokenStore(new MemoryStorage(), 'spotify');
-  tokenStore.save({
-    accessToken: 'old-access',
-    refreshToken: 'old-refresh',
-    expiresAt: Date.now() - 1000,
-    scopes: []
-  });
-  let submitted;
-  const auth = new SpotifyAuth({
-    clientId: 'spotify-client',
-    redirectUri: 'https://example.test/controller/',
-    scopes: ['user-read-playback-state'],
-    tokenStore,
-    fetchImpl: async (url, options) => {
-      submitted = new URLSearchParams(options.body);
-      return jsonResponse({
-        access_token: 'new-access',
-        refresh_token: 'new-refresh',
-        expires_in: 3600,
-        scope: 'user-read-playback-state'
-      });
-    },
-    locationRef: { href: 'https://example.test/controller/', pathname: '/controller/' },
-    historyRef: { replaceState() {} }
-  });
-
-  assert.equal(await auth.getAccessToken(), 'new-access');
-  assert.equal(submitted.get('refresh_token'), 'old-refresh');
-  assert.equal(tokenStore.load().refreshToken, 'new-refresh');
-});

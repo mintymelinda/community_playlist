@@ -1,8 +1,7 @@
 import { QueueStore } from './lib/queue-store.js';
 import { TokenStore } from './lib/token-store.js';
 import { TwitchAuth } from './auth/twitch-auth.js';
-import { SpotifyAuth } from './auth/spotify-auth.js';
-import { SpotifyClient } from './spotify/client.js';
+import { InvidiousPlaybackClient } from './invidious/client.js';
 import { TwitchEventSub } from './twitch/eventsub.js';
 import { RedemptionProcessor } from './twitch/redemption-processor.js';
 import { PlaybackCoordinator } from './playback/coordinator.js';
@@ -11,15 +10,12 @@ const AUTO_START_KEY = 'community-playlist-auto-start';
 const DEBUG_SESSION_KEY = 'community-playlist-debug-session';
 
 function validateConfig(config) {
-  for (const key of ['twitchClientId', 'spotifyClientId', 'spotifyRedirectUri']) {
+  for (const key of ['twitchClientId', 'invidiousBaseUrl', 'playlistUrl']) {
     if (!config[key] || String(config[key]).includes('YOUR_')) {
-      throw new Error('Set ' + key + ' in config.local.js before starting the controller.');
+      throw new Error('Set ' + key + ' in the hosted setup configuration before starting the controller.');
     }
   }
-  const redirect = new URL(config.spotifyRedirectUri);
-  if (!config.provisioned && (redirect.origin !== location.origin || redirect.pathname !== location.pathname || redirect.search || redirect.hash)) {
-    throw new Error('spotifyRedirectUri must exactly match the current page URL, without a query string or fragment.');
-  }
+
 }
 
 class CommunityPlaylistApp {
@@ -29,7 +25,6 @@ class CommunityPlaylistApp {
     const authStorage = config.provisioned ? localStorage : sessionStorage;
     if (config.provisioned) {
       if (config.twitchToken) localStorage.setItem('community-playlist-twitch-token', JSON.stringify(config.twitchToken));
-      if (config.spotifyToken) localStorage.setItem('community-playlist-spotify-token', JSON.stringify(config.spotifyToken));
     }
     this.store = new QueueStore(localStorage, 'community-playlist-queue-v1', config.maxPendingRequests || 100);
     this.twitchAuth = new TwitchAuth({
@@ -41,23 +36,24 @@ class CommunityPlaylistApp {
       scopes: ['bits:read', 'user:read:chat', 'user:write:chat'],
       tokenStore: new TokenStore(authStorage, 'community-playlist-twitch-token')
     });
-    const spotifyTokenStore = new TokenStore(authStorage, 'community-playlist-spotify-token');
-    const spotifyPkceStore = new TokenStore(sessionStorage, 'community-playlist-spotify-pkce');
-    this.spotifyAuth = new SpotifyAuth({
-      clientId: config.spotifyClientId,
-      redirectUri: config.spotifyRedirectUri,
-      scopes: [
-        'user-read-playback-state',
-        'playlist-read-private',
-        'playlist-read-collaborative',
-        'user-modify-playback-state'
-      ],
-      tokenStore: spotifyTokenStore,
-      pkceStore: spotifyPkceStore
+    this.playlistUrl = String(config.playlistUrl || '').trim();
+    this.audioPlayer = document.createElement('audio');
+    this.audioPlayer.preload = 'auto';
+    this.audioPlayer.autoplay = true;
+    this.audioPlayer.setAttribute('playsinline', '');
+    Object.assign(this.audioPlayer.style, {
+      position: 'fixed', width: '1px', height: '1px', opacity: '0',
+      pointerEvents: 'none', left: '-2px', bottom: '-2px'
     });
-    this.spotify = new SpotifyClient({ auth: this.spotifyAuth });
-    this.playlistUri = String(config.playlistUri || '').trim();
-    this.playlistId = this.playlistUri ? this.spotify.extractPlaylistId(this.playlistUri) : '';
+    document.body.append(this.audioPlayer);
+    this.provider = new InvidiousPlaybackClient({
+      baseUrl: config.invidiousBaseUrl,
+      player: this.audioPlayer,
+      onPlaylistIndex: index => localStorage.setItem('community-playlist-playlist-index', String(index)),
+      onPlaybackError: error => this.debugError('invidious-player', error)
+    });
+    this.playlistId = this.provider.extractPlaylistId(this.playlistUrl);
+    this.playlistUri = 'invidious:playlist:' + this.playlistId;
     const debugRequested = new URLSearchParams(location.search).get('debug') === 'true';
     if (debugRequested) sessionStorage.setItem(DEBUG_SESSION_KEY, '1');
     this.debugEnabled = debugRequested || sessionStorage.getItem(DEBUG_SESSION_KEY) === '1';
@@ -65,17 +61,16 @@ class CommunityPlaylistApp {
     this.lastDebugMessageAt = 0;
     this.debugErrorKeys = new Set();
     this.coordinator = new PlaybackCoordinator({
-      spotify: this.spotify,
+      provider: this.provider,
       store: this.store,
       playlistUri: this.playlistUri,
       playlistId: this.playlistId,
-      deviceId: config.spotifyDeviceId || '',
       pollIntervalMs: Math.max(1000, Number(config.pollIntervalMs) || 2000),
-      onError: error => this.debugError('spotify-runtime', error)
+      onError: error => this.debugError('invidious-runtime', error)
     });
     this.redemptionProcessor = new RedemptionProcessor({
       store: this.store,
-      spotify: this.spotify,
+      provider: this.provider,
       coordinator: this.coordinator
     });
     this.eventSub = null;
@@ -92,7 +87,7 @@ class CommunityPlaylistApp {
   async acquireControllerLock() {
     const lockManager = globalThis.navigator?.locks;
     if (!lockManager?.request) {
-      throw new Error('This browser does not support Web Locks, which are required to prevent multiple controller tabs from issuing competing Spotify playback commands.');
+      throw new Error('This browser does not support Web Locks, which are required to prevent multiple controller tabs from controlling the same audio player.');
     }
 
     let resolveAcquired;
@@ -141,12 +136,13 @@ class CommunityPlaylistApp {
     try {
       return await this.startWithControllerLock();
     } catch (error) {
-      // A failed startup must not leave the coordinator polling Spotify after
+      // A failed startup must not leave the coordinator polling after
       // the controller lock has been released. This also makes a later manual
       // start attempt begin from a clean lifecycle state.
       this.eventSub?.stop();
       this.eventSub = null;
       this.coordinator.stop();
+      this.provider.stopPlayback();
       this.started = false;
       await this.debugError('startup-' + (this.startupStage || 'unknown'), error);
       await this.releaseControllerLock();
@@ -154,15 +150,63 @@ class CommunityPlaylistApp {
     }
   }
 
-  async startWithControllerLock() {
-    this.startupStage = 'spotify-authentication';
-    await this.spotifyAuth.handleRedirect();
-    if (!this.spotifyAuth.session?.accessToken) {
-      sessionStorage.setItem(this.autoStartKey, '1');
-      await this.spotifyAuth.beginAuthorization();
-      return { mode: 'spotify-authorization' };
-    }
+  async migrateLegacyRequests() {
+    const initial = this.store.get();
+    const legacyActive = initial.active?.uri?.startsWith('spotify:track:') ? initial.active : null;
+    const legacyPending = initial.pending.filter(request => request?.uri?.startsWith('spotify:track:'));
+    if (!legacyActive && !legacyPending.length) return;
 
+    // The in-flight request previously did not count toward the pending
+    // limit. Permit that one extra entry while it is migrated to the FIFO.
+    this.store.maxPending = Math.max(this.store.maxPending, initial.pending.length + (legacyActive ? 1 : 0));
+    this.store.update(state => {
+      if (legacyActive && state.active?.id === legacyActive.id) {
+        state.pending.unshift(state.active);
+        state.active = null;
+      }
+      state.snapshot = null;
+      state.mode = 'idle';
+      state.lastRequestUri = null;
+      state.lastError = null;
+    });
+    localStorage.removeItem('community-playlist-playlist-index');
+
+    for (const oldRequest of [...(legacyActive ? [legacyActive] : []), ...legacyPending]) {
+      const query = [oldRequest.title, ...(Array.isArray(oldRequest.artists) ? oldRequest.artists : [])]
+        .filter(Boolean).join(' ').trim();
+      try {
+        if (!query) {
+          const error = new Error('The previous request did not contain searchable title/artist metadata.');
+          error.status = 404;
+          throw error;
+        }
+        const track = await this.provider.resolveTrack(query);
+        this.store.update(state => {
+          const index = state.pending.findIndex(request => request.id === oldRequest.id);
+          if (index < 0) return;
+          state.pending[index] = {
+            ...state.pending[index],
+            uri: track.uri,
+            title: track.name,
+            artists: track.artists,
+            durationMs: track.durationMs,
+            isrc: null
+          };
+        });
+        console.info('[community-playlist] Re-resolved a queued request from the retired Spotify provider:', query);
+      } catch (error) {
+        if (![400, 403, 404, 422].includes(Number(error.status))) throw error;
+        this.store.update(state => {
+          state.pending = state.pending.filter(request => request.id !== oldRequest.id);
+        });
+        console.warn('[community-playlist] Removed an old request that could not be resolved through Invidious:', {
+          requestId: oldRequest.id, query, error: error.message
+        });
+      }
+    }
+  }
+
+  async startWithControllerLock() {
     this.startupStage = 'twitch-authentication';
     this.twitchIdentity = await this.twitchAuth.validate();
     // The Twitch account that completes OAuth is the channel identity. The
@@ -173,11 +217,17 @@ class CommunityPlaylistApp {
     const powerUp = await this.discoverPowerUp();
     this.powerUp = powerUp;
 
-    // Validate Spotify before starting the coordinator's recurring poll.
-    // If Spotify rejects startup, no background requests should survive the
-    // failed initialization attempt.
-    this.startupStage = 'spotify-connection-validation';
+    // Validate the public/unlisted YouTube playlist and start its first audio track.
+    this.startupStage = 'invidious-playlist-validation';
     await this.coordinator.assertReady();
+    await this.migrateLegacyRequests();
+    const savedState = this.store.get();
+    const lastPlaylistIndex = Math.max(0, this.provider.playlistTracks.length - 1);
+    const savedIndex = Math.min(lastPlaylistIndex, Math.max(0, Number(localStorage.getItem('community-playlist-playlist-index')) || 0));
+    const resumeIndex = !savedState.active && savedState.snapshot && savedState.mode === 'waiting-for-playlist'
+      ? Math.min(lastPlaylistIndex, Math.max(0, (Number(savedState.snapshot.nextOffset) || 1) - 1))
+      : savedIndex;
+    await this.provider.startPlaylist(resumeIndex);
     await this.coordinator.start();
     await this.redemptionProcessor.retryPending();
     this.startupStage = 'twitch-eventsub-connection';
@@ -196,13 +246,14 @@ class CommunityPlaylistApp {
     } catch (error) {
       this.eventSub.stop();
       this.coordinator.stop();
+      this.provider.stopPlayback();
       throw error;
     }
 
     this.started = true;
     this.startupStage = null;
     await this.announceReady();
-    console.info('[community-playlist] Controller is running. Power-up: ' + powerUp.title + '. Playlist: ' + (this.playlistUri || 'selected from current Spotify playback'));
+    console.info('[community-playlist] Controller is running. Power-up: ' + powerUp.title + '. YouTube playlist: ' + this.playlistUrl);
     this.debugChat({ event: 'controller-started', channel: this.twitchIdentity.login, broadcasterId: this.broadcasterId, powerUpId: powerUp.id, eventSubSessionId: this.eventSub.sessionId, debug: this.debugEnabled });
     return this.status();
   }
@@ -229,7 +280,7 @@ class CommunityPlaylistApp {
     try {
       const skipped = await this.coordinator.skip();
       console.info('[community-playlist] !skip processing finished.', { skipped, playback: this.coordinator.status() });
-      await this.debugChat({ event: 'skip-command-result', skipped, playback: this.coordinator.status(), reason: skipped ? 'skip accepted' : 'Spotify playback state/device/playlist context did not allow a skip' });
+      await this.debugChat({ event: 'skip-command-result', skipped, playback: this.coordinator.status(), reason: skipped ? 'skip accepted' : 'YouTube playback/playlist context did not allow a skip' });
     } catch (error) {
       console.error('[community-playlist] !skip failed.', error);
       await this.debugChat({ event: 'skip-command-error', error: error.message, playback: this.coordinator.status() });
@@ -280,9 +331,10 @@ class CommunityPlaylistApp {
     this.eventSub?.stop();
     this.redemptionProcessor.dispose();
     this.coordinator.stop();
+    this.provider.stopPlayback();
     this.started = false;
     await this.releaseControllerLock();
-    console.info('[community-playlist] Controller stopped. Spotify playback was not paused.');
+    console.info('[community-playlist] Controller stopped.');
   }
 
   async resume() {
@@ -294,13 +346,16 @@ class CommunityPlaylistApp {
       running: this.started,
       channel: this.twitchIdentity?.login || null,
       powerUp: this.powerUp ? { id: this.powerUp.id, title: this.powerUp.title } : null,
-      playlistUri: this.playlistUri,
+      playlistUrl: this.playlistUrl,
       playback: this.coordinator.status()
     };
   }
 }
 
 function readProvisionedConfig() {
+  localStorage.removeItem('community-playlist-spotify-token');
+  sessionStorage.removeItem('community-playlist-spotify-token');
+  sessionStorage.removeItem('community-playlist-spotify-pkce');
   let config = null;
   const match = location.hash.match(/^#cp=([A-Za-z0-9_-]+)$/);
   if (match) {
@@ -310,15 +365,22 @@ function readProvisionedConfig() {
     config = JSON.parse(new TextDecoder().decode(bytes));
     if (config.version !== 1 || config.provisioned !== true) throw new Error('Invalid OBS provisioning data.');
     history.replaceState({}, document.title, location.pathname + location.search);
-    if (config.twitchToken) localStorage.setItem('community-playlist-twitch-token', JSON.stringify(config.twitchToken));
-    if (config.spotifyToken) localStorage.setItem('community-playlist-spotify-token', JSON.stringify(config.spotifyToken));
-    delete config.twitchToken;
+    if (!config.invidiousBaseUrl || !config.playlistUrl) {
+      localStorage.removeItem('community-playlist-provisioned-config');
+      throw new Error('This OBS URL uses the retired Spotify setup. Complete hosted setup again to generate a new YouTube/Invidious OBS URL.');
+    }
     delete config.spotifyToken;
+    if (config.twitchToken) localStorage.setItem('community-playlist-twitch-token', JSON.stringify(config.twitchToken));
+    delete config.twitchToken;
     localStorage.setItem('community-playlist-provisioned-config', JSON.stringify(config));
   }
   if (!config) {
     try { config = JSON.parse(localStorage.getItem('community-playlist-provisioned-config') || 'null'); }
     catch { config = null; }
+  }
+  if (config && (!config.invidiousBaseUrl || !config.playlistUrl)) {
+    localStorage.removeItem('community-playlist-provisioned-config');
+    throw new Error('This saved OBS setup uses the retired Spotify provider. Complete hosted setup again to generate a new YouTube/Invidious OBS URL.');
   }
   return config;
 }
