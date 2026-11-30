@@ -150,6 +150,59 @@ class CommunityPlaylistApp {
     }
   }
 
+  async migrateLegacyRequests() {
+    const initial = this.store.get();
+    const legacyActive = initial.active?.uri?.startsWith('spotify:track:') ? initial.active : null;
+    const legacyPending = initial.pending.filter(request => request?.uri?.startsWith('spotify:track:'));
+    if (!legacyActive && !legacyPending.length) return;
+
+    this.store.update(state => {
+      if (legacyActive && state.active?.id === legacyActive.id) {
+        state.pending.unshift(state.active);
+        state.active = null;
+      }
+      state.snapshot = null;
+      state.mode = 'idle';
+      state.lastRequestUri = null;
+      state.lastError = null;
+    });
+    localStorage.removeItem('community-playlist-playlist-index');
+
+    for (const oldRequest of [...(legacyActive ? [legacyActive] : []), ...legacyPending]) {
+      const query = [oldRequest.title, ...(Array.isArray(oldRequest.artists) ? oldRequest.artists : [])]
+        .filter(Boolean).join(' ').trim();
+      try {
+        if (!query) {
+          const error = new Error('The previous request did not contain searchable title/artist metadata.');
+          error.status = 404;
+          throw error;
+        }
+        const track = await this.provider.resolveTrack(query);
+        this.store.update(state => {
+          const index = state.pending.findIndex(request => request.id === oldRequest.id);
+          if (index < 0) return;
+          state.pending[index] = {
+            ...state.pending[index],
+            uri: track.uri,
+            title: track.name,
+            artists: track.artists,
+            durationMs: track.durationMs,
+            isrc: null
+          };
+        });
+        console.info('[community-playlist] Re-resolved a queued request from the retired Spotify provider:', query);
+      } catch (error) {
+        if (![400, 403, 404, 422].includes(Number(error.status))) throw error;
+        this.store.update(state => {
+          state.pending = state.pending.filter(request => request.id !== oldRequest.id);
+        });
+        console.warn('[community-playlist] Removed an old request that could not be resolved through Invidious:', {
+          requestId: oldRequest.id, query, error: error.message
+        });
+      }
+    }
+  }
+
   async startWithControllerLock() {
     this.startupStage = 'twitch-authentication';
     this.twitchIdentity = await this.twitchAuth.validate();
@@ -164,6 +217,7 @@ class CommunityPlaylistApp {
     // Validate the public/unlisted YouTube playlist and start its first audio track.
     this.startupStage = 'invidious-playlist-validation';
     await this.coordinator.assertReady();
+    await this.migrateLegacyRequests();
     const savedState = this.store.get();
     const lastPlaylistIndex = Math.max(0, this.provider.playlistTracks.length - 1);
     const savedIndex = Math.min(lastPlaylistIndex, Math.max(0, Number(localStorage.getItem('community-playlist-playlist-index')) || 0));
