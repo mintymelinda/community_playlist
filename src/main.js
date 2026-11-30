@@ -161,7 +161,12 @@ class CommunityPlaylistApp {
     // Validate the public/unlisted YouTube playlist and start its first audio track.
     this.startupStage = 'invidious-playlist-validation';
     await this.coordinator.assertReady();
-    await this.provider.startPlaylist();
+    const savedState = this.store.get();
+    const savedIndex = Math.max(0, Number(localStorage.getItem('community-playlist-playlist-index')) || 0);
+    const resumeIndex = !savedState.active && savedState.snapshot && savedState.mode === 'waiting-for-playlist'
+      ? Math.max(0, Math.min(this.provider.playlistTracks.length - 1, Number(savedState.snapshot.nextOffset) - 1))
+      : savedIndex;
+    await this.provider.startPlaylist(resumeIndex);
     await this.coordinator.start();
     await this.redemptionProcessor.retryPending();
     this.startupStage = 'twitch-eventsub-connection';
