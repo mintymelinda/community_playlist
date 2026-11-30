@@ -340,7 +340,7 @@ export class PlaybackCoordinator {
   async captureSnapshot() {
     const playback = await this.provider.getPlaybackState();
     if (!playback || (!playback.is_playing && !(playback.context?.type === 'playlist' && Number(playback.item?.duration_ms) > 0 && Number(playback.progress_ms) >= Number(playback.item.duration_ms) - 2000))) {
-      throw new Error('Start a Invidious playlist on the active browser audio player before accepting requests.');
+      throw new Error('Start the configured YouTube playlist before accepting requests.');
     }
     if (!playback.device?.id) throw new Error('Invidious did not report an active playback device.');
     const deviceId = this.configuredDeviceId || playback.device.id;
@@ -348,7 +348,7 @@ export class PlaybackCoordinator {
       throw new Error('The configured Invidious device is not the active playback device.');
     }
     if (!this.matchesPlaylistContext(playback)) {
-      throw new Error('A Invidious playlist must be the active playback context. Start the playlist you want to return to after viewer requests.');
+      throw new Error('An Invidious playlist must be the active playback context. Start the playlist you want to return to after viewer requests.');
     }
     if (playback.repeat_state !== 'off') {
       throw new Error('Turn Invidious repeat off before using viewer requests.');
