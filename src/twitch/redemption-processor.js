@@ -1,5 +1,5 @@
 function isPermanentFailure(error) {
-  if ([400, 403, 404].includes(Number(error?.status))) return true;
+  if ([400, 403, 404, 422].includes(Number(error?.status))) return true;
   return /could not find an available video|unavailable or unplayable|enter a YouTube video/i.test(String(error?.message || ''));
 }
 
