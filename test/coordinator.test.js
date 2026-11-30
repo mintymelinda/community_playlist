@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MemoryStorage, QueueStore } from '../src/lib/queue-store.js';
 import { PlaybackCoordinator } from '../src/playback/coordinator.js';
 
-const playlistUri = 'spotify:playlist:playlist1';
+const playlistUri = 'invidious:playlist:playlist1';
 const deviceId = 'device-1';
 const tracks = ['a', 'b', 'c', 'd'].map(id => ({
   id,
@@ -307,7 +307,7 @@ test('restores the playlist URI captured in the snapshot even if the coordinator
   const { spotify, store, coordinator } = createCoordinator();
   await coordinator.enqueue(request('request-x', tracks[2]));
 
-  coordinator.playlistUri = 'spotify:playlist:challenge-run';
+  coordinator.playlistUri = 'invidious:playlist:challenge-run';
   assert.equal(await coordinator.skip(), true);
 
   assert.deepEqual(spotify.restored, [{ uri: playlistUri, offset: 1, targetDevice: deviceId }]);
