@@ -368,12 +368,15 @@ export class PlaybackCoordinator {
       this.provider.getPlaylistItems(this.playlistId),
       this.provider.getQueue()
     ]);
-    const position = resolveNextPlaylistOffset({
-      playlistTracks,
-      currentTrackUri: currentUri,
-      upcomingTracks: upcoming,
-      shuffle: playback.shuffle_state === true
-    });
+    const playlistEnded = playback.context?.type === 'playlist' && Number(playback.context.index) >= playlistTracks.length;
+    const position = playlistEnded
+      ? { nextOffset: playlistTracks.length, nextTrackUri: null }
+      : resolveNextPlaylistOffset({
+        playlistTracks,
+        currentTrackUri: currentUri,
+        upcomingTracks: upcoming,
+        shuffle: playback.shuffle_state === true
+      });
     const followingTrackUri = upcoming[1]?.uri ||
       playlistTracks.slice(position.nextOffset + 1).find(item => item?.uri)?.uri || null;
     let nextTrackIsrc = playlistTracks[position.nextOffset]?.isrc || null;
@@ -636,9 +639,11 @@ export class PlaybackCoordinator {
           isrc: snapshot.nextTrackIsrc || null
         }))
     ));
-    const naturallyAdvanced = Boolean(matchesNextTrack && playback.is_playing === true);
+    const skippedUnavailableEntries = playback.context?.type === 'playlist' &&
+      Number.isInteger(Number(playback.context.index)) && Number(playback.context.index) > snapshot.nextOffset;
+    const naturallyAdvanced = Boolean((matchesNextTrack || skippedUnavailableEntries) && playback.is_playing === true);
     const naturallyEndedAtPlaylistEnd = Boolean(
-      !snapshot.nextTrackUri &&
+      (!snapshot.nextTrackUri || skippedUnavailableEntries) &&
       currentUri === snapshot.currentTrackUri &&
       playback.is_playing === false &&
       Number(snapshot.currentTrackDurationMs) > 0 &&
