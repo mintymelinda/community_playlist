@@ -61,7 +61,7 @@ class CommunityPlaylistApp {
     this.coordinator = new PlaybackCoordinator({
       provider: this.provider,
       store: this.store,
-      playlistUrl: this.playlistUrl,
+      playlistUri: this.playlistUri,
       playlistId: this.playlistId,
       pollIntervalMs: Math.max(1000, Number(config.pollIntervalMs) || 2000),
       onError: error => this.debugError('invidious-runtime', error)
@@ -158,11 +158,10 @@ class CommunityPlaylistApp {
     const powerUp = await this.discoverPowerUp();
     this.powerUp = powerUp;
 
-    // Validate Spotify before starting the coordinator's recurring poll.
-    // If Spotify rejects startup, no background requests should survive the
-    // failed initialization attempt.
-    this.startupStage = 'spotify-connection-validation';
+    // Validate the public/unlisted YouTube playlist and start its first audio track.
+    this.startupStage = 'invidious-playlist-validation';
     await this.coordinator.assertReady();
+    await this.provider.startPlaylist();
     await this.coordinator.start();
     await this.redemptionProcessor.retryPending();
     this.startupStage = 'twitch-eventsub-connection';
@@ -279,7 +278,7 @@ class CommunityPlaylistApp {
       running: this.started,
       channel: this.twitchIdentity?.login || null,
       powerUp: this.powerUp ? { id: this.powerUp.id, title: this.powerUp.title } : null,
-      playlistUri: this.playlistUri,
+      playlistUrl: this.playlistUrl,
       playback: this.coordinator.status()
     };
   }
