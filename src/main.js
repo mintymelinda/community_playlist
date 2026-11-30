@@ -48,7 +48,8 @@ class CommunityPlaylistApp {
     document.body.append(this.audioPlayer);
     this.provider = new InvidiousPlaybackClient({
       baseUrl: config.invidiousBaseUrl,
-      player: this.audioPlayer
+      player: this.audioPlayer,
+      onPlaylistIndex: index => localStorage.setItem('community-playlist-playlist-index', String(index))
     });
     this.playlistId = this.provider.extractPlaylistId(this.playlistUrl);
     this.playlistUri = 'invidious:playlist:' + this.playlistId;
