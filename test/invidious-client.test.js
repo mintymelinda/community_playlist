@@ -167,3 +167,33 @@ test("playlist playback skips unavailable entries without losing playlist order"
   assert.equal(client.currentIndex, 1);
   assert.equal((await client.getPlaybackState()).item.uri, "youtube:video:lmnopqrstuv");
 });
+
+
+test("moderator skip advances past unavailable playlist videos", async () => {
+  const player = new FakePlayer();
+  const client = new InvidiousPlaybackClient({
+    baseUrl: "https://invidious.example.test",
+    player,
+    fetchImpl: async url => {
+      const id = new URL(url).pathname.split("/").pop();
+      if (id === "lmnopqrstuv") return response({ error: "Unavailable" }, 404);
+      return response({
+        videoId: id, title: "Playable " + id, author: "Artist", lengthSeconds: 180,
+        adaptiveFormats: [{ itag: "140", type: "audio/mp4; codecs=mp4a.40.2" }]
+      });
+    },
+    logger: { warn() {}, error() {}, info() {} }
+  });
+  client.playlistId = "PL1234567890";
+  client.playlistUri = "invidious:playlist:PL1234567890";
+  client.playlistTracks = [
+    { id: "abcdefghijk", uri: "youtube:video:abcdefghijk", name: "First", durationMs: 180000 },
+    { id: "lmnopqrstuv", uri: "youtube:video:lmnopqrstuv", name: "Unavailable", durationMs: 180000 },
+    { id: "123456789ab", uri: "youtube:video:123456789ab", name: "Third", durationMs: 180000 }
+  ];
+  await client.startPlaylist();
+  assert.equal(client.currentIndex, 0);
+  await client.skipToNext();
+  assert.equal(client.currentIndex, 2);
+  assert.equal((await client.getPlaybackState()).item.uri, "youtube:video:123456789ab");
+});
