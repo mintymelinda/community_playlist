@@ -293,6 +293,9 @@ class CommunityPlaylistApp {
 }
 
 function readProvisionedConfig() {
+  localStorage.removeItem('community-playlist-spotify-token');
+  sessionStorage.removeItem('community-playlist-spotify-token');
+  sessionStorage.removeItem('community-playlist-spotify-pkce');
   let config = null;
   const match = location.hash.match(/^#cp=([A-Za-z0-9_-]+)$/);
   if (match) {
@@ -302,6 +305,11 @@ function readProvisionedConfig() {
     config = JSON.parse(new TextDecoder().decode(bytes));
     if (config.version !== 1 || config.provisioned !== true) throw new Error('Invalid OBS provisioning data.');
     history.replaceState({}, document.title, location.pathname + location.search);
+    if (!config.invidiousBaseUrl || !config.playlistUrl) {
+      localStorage.removeItem('community-playlist-provisioned-config');
+      throw new Error('This OBS URL uses the retired Spotify setup. Complete hosted setup again to generate a new YouTube/Invidious OBS URL.');
+    }
+    delete config.spotifyToken;
     if (config.twitchToken) localStorage.setItem('community-playlist-twitch-token', JSON.stringify(config.twitchToken));
     delete config.twitchToken;
     localStorage.setItem('community-playlist-provisioned-config', JSON.stringify(config));
@@ -309,6 +317,10 @@ function readProvisionedConfig() {
   if (!config) {
     try { config = JSON.parse(localStorage.getItem('community-playlist-provisioned-config') || 'null'); }
     catch { config = null; }
+  }
+  if (config && (!config.invidiousBaseUrl || !config.playlistUrl)) {
+    localStorage.removeItem('community-playlist-provisioned-config');
+    throw new Error('This saved OBS setup uses the retired Spotify provider. Complete hosted setup again to generate a new YouTube/Invidious OBS URL.');
   }
   return config;
 }
