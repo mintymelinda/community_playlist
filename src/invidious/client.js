@@ -61,7 +61,7 @@ function videoIdFromUri(uri) {
 }
 
 export class InvidiousPlaybackClient {
-  constructor({ baseUrl, player, fetchImpl = globalThis.fetch.bind(globalThis), timeoutMs = 15000, logger = console, onPlaylistIndex = () => {} }) {
+  constructor({ baseUrl, player, fetchImpl = globalThis.fetch.bind(globalThis), timeoutMs = 15000, logger = console, onPlaylistIndex = () => {}, onPlaybackError = () => {} }) {
     const value = String(baseUrl || "").trim();
     if (!value) throw new Error("INVIDIOUS_BASE_URL is required.");
     const parsed = new URL(value);
@@ -74,6 +74,7 @@ export class InvidiousPlaybackClient {
     this.timeoutMs = Math.max(1000, Number(timeoutMs) || 15000);
     this.logger = logger;
     this.onPlaylistIndex = onPlaylistIndex;
+    this.onPlaybackError = onPlaybackError;
     this.playlistId = "";
     this.playlistUri = "";
     this.playlistTracks = [];
@@ -93,6 +94,7 @@ export class InvidiousPlaybackClient {
       const mediaError = this.player.error;
       this.lastError = "Browser audio playback failed" + (mediaError?.code ? " (media error " + mediaError.code + ")" : "") + ".";
       this.logger.error("[community-playlist] " + this.lastError);
+      this.onPlaybackError(new Error(this.lastError));
     });
   }
 
@@ -275,7 +277,9 @@ export class InvidiousPlaybackClient {
 
   async startPlaylist(offset = 0) {
     await this.getPlaylistItems(this.playlistId);
-    return this.playPlaylistAt(this.playlistUri, offset);
+    if (await this.playPlaylistAt(this.playlistUri, offset)) return this.getPlaybackState();
+    if (this.currentIndex >= this.playlistTracks.length) throw new Error('The configured YouTube playlist contains no playable videos.');
+    return this.getPlaybackState();
   }
 
   async playTrack(uri) {
@@ -316,7 +320,7 @@ export class InvidiousPlaybackClient {
     const durationMs = Number(this.currentItem.durationMs) || Math.round((Number(this.player.duration) || 0) * 1000);
     return {
       device: { id: "invidious-browser" },
-      context: this.currentContext === "playlist" ? { type: "playlist", uri: this.playlistUri } : null,
+      context: this.currentContext === "playlist" ? { type: "playlist", uri: this.playlistUri, index: this.currentIndex } : null,
       item: {
         id: this.currentItem.id,
         uri: this.currentItem.uri,
@@ -338,5 +342,6 @@ export class InvidiousPlaybackClient {
   reportPlaybackError(error) {
     this.lastError = error?.message || String(error);
     this.logger.error("[community-playlist] Invidious playlist auto-advance failed:", error);
+    this.onPlaybackError(error);
   }
 }
