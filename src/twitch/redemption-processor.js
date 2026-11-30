@@ -1,11 +1,12 @@
 function isPermanentFailure(error) {
   if ([400, 403, 404].includes(Number(error?.status))) return true;
-  return /could not find an available track|unavailable or unplayable|enter a Spotify track/i.test(String(error?.message || ''));
+  return /could not find an available video|unavailable or unplayable|enter a YouTube video/i.test(String(error?.message || ''));
 }
 
 export class RedemptionProcessor {
   constructor({
     store,
+    provider,
     spotify,
     coordinator,
     logger = console,
@@ -14,7 +15,7 @@ export class RedemptionProcessor {
     retryMaxMs = 60000
   }) {
     this.store = store;
-    this.spotify = spotify;
+    this.provider = provider || spotify;
     this.coordinator = coordinator;
     this.logger = logger;
     this.timers = timers;
@@ -57,7 +58,7 @@ export class RedemptionProcessor {
     }
 
     try {
-      const track = await this.spotify.resolveTrack(input);
+      const track = await this.provider.resolveTrack(input);
       this.logger.info('[community-playlist] Redemption resolved to track.', {
         redemptionId: id, uri: track.uri, title: track.name, isrc: track.isrc || null
       });
@@ -67,7 +68,7 @@ export class RedemptionProcessor {
         title: track.name,
         artists: track.artists,
         durationMs: track.durationMs,
-        isrc: track.isrc || null,
+        isrc: null,
         requester: job.requester,
         requesterId: job.requesterId,
         queuedAt: Date.now()
