@@ -26,7 +26,6 @@ function trackUri(state) {
 export class PlaybackCoordinator {
   constructor({
     provider,
-    spotify,
     store,
     playlistUri,
     playlistId,
@@ -38,7 +37,7 @@ export class PlaybackCoordinator {
     onError = () => {},
     timers = globalThis
   }) {
-    this.provider = provider || spotify;
+    this.provider = provider;
     this.store = store;
     this.playlistUri = playlistUri;
     this.playlistId = playlistId;
