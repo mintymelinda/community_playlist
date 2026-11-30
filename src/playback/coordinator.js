@@ -765,11 +765,14 @@ export class PlaybackCoordinator {
     const state = this.store.get();
     const snapshot = state.snapshot;
     if (!snapshot) return;
-    if (snapshot.nextOffset >= snapshot.playlistLength) {
-      this.store.update(next => {
-        next.snapshot = null;
-        next.mode = 'idle';
-      });
+
+    const playlistItems = await this.provider.getPlaylistItems(this.playlistId);
+    const restartAtBeginning = snapshot.nextOffset >= snapshot.playlistLength;
+    const restoreOffset = restartAtBeginning ? 0 : snapshot.nextOffset;
+    const restoreTrackUri = restartAtBeginning ? playlistItems[0]?.uri : snapshot.nextTrackUri;
+    const followingTrackUri = restartAtBeginning ? playlistItems[1]?.uri || null : snapshot.followingTrackUri || null;
+    if (!restoreTrackUri) {
+      this.store.update(next => { next.snapshot = null; next.mode = 'idle'; });
       return;
     }
 
@@ -780,12 +783,12 @@ export class PlaybackCoordinator {
     }
     const currentUri = trackUri(playback);
     const allowedRequestUri = state.active?.lastPlaybackUri || state.active?.uri || state.lastRequestUri;
-    if (currentUri && currentUri !== allowedRequestUri && currentUri !== snapshot.nextTrackUri) {
+    if (currentUri && currentUri !== allowedRequestUri && currentUri !== restoreTrackUri && currentUri !== snapshot.nextTrackUri) {
       this.handoff('Playback changed manually before playlist restoration; leaving it untouched.');
       return;
     }
     const snapshotPlaylistUri = snapshot.playlistUri || this.playlistUri;
-    if (currentUri === snapshot.nextTrackUri && this.matchesPlaylistContext(playback)) {
+    if (currentUri === restoreTrackUri && this.matchesPlaylistContext(playback)) {
       this.store.update(next => {
         next.snapshot = null;
         next.mode = 'idle';
@@ -794,14 +797,14 @@ export class PlaybackCoordinator {
     }
 
     try {
-      await this.provider.playPlaylistAt(snapshotPlaylistUri, snapshot.nextOffset, snapshot.deviceId);
+      await this.provider.playPlaylistAt(snapshotPlaylistUri, restoreOffset, snapshot.deviceId);
     } catch (error) {
       if (![400, 403, 404, 422].includes(Number(error.status)) || typeof this.provider.advancePlaylist !== 'function') throw error;
-      this.provider.currentIndex = snapshot.nextOffset - 1;
+      this.provider.currentIndex = restoreOffset - 1;
       this.provider.currentContext = 'playlist';
       await this.provider.advancePlaylist();
     }
-    const advancedPastUnavailable = Number(this.provider.currentIndex) > snapshot.nextOffset;
+    const advancedPastUnavailable = Number(this.provider.currentIndex) > restoreOffset;
     const endedAfterUnavailable = Number(this.provider.currentIndex) >= snapshot.playlistLength;
     const currentPlayback = await this.provider.getPlaybackState();
     if (advancedPastUnavailable && currentPlayback?.context?.type === 'playlist' && currentPlayback.is_playing) {
@@ -814,10 +817,10 @@ export class PlaybackCoordinator {
       this.logger.info('[community-playlist] Playlist continuation ended because no later videos were playable.');
       return;
     }
-    const restored = await this.waitForTrack(snapshot.nextTrackUri, snapshot.deviceId, {
+    const restored = await this.waitForTrack(restoreTrackUri, snapshot.deviceId, {
       expectedIsrc: snapshot.nextTrackIsrc || null,
       expectedContextUri: snapshotPlaylistUri,
-      expectedFollowingUri: snapshot.followingTrackUri || null,
+      expectedFollowingUri: followingTrackUri,
       allowAnyPlaylistTrack: snapshot.shuffle === true
     });
     if (!restored) throw new Error('Invidious did not confirm the expected playlist continuation.');
@@ -826,7 +829,7 @@ export class PlaybackCoordinator {
       next.mode = 'idle';
       next.lastError = null;
     });
-    this.logger.info('[community-playlist] Restored playlist at offset ' + snapshot.nextOffset + '.');
+    this.logger.info('[community-playlist] Restored playlist at offset ' + restoreOffset + '.');
   }
 
   handoff(reason) {
