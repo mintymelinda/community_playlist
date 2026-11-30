@@ -17,7 +17,7 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-class FakeSpotify {
+class FakeInvidious {
   constructor() {
     this.current = {
       device: { id: deviceId },
@@ -61,8 +61,8 @@ class FakeSpotify {
   }
 }
 
-function createCoordinatorWithSpotify() {
-  const spotify = new FakeSpotify();
+function createCoordinatorWithInvidious() {
+  const spotify = new FakeInvidious();
   const store = new QueueStore(new MemoryStorage());
   const timers = { setInterval: () => 1, clearInterval: () => {} };
   const logger = { info() {}, warn() {}, error() {} };
@@ -72,8 +72,8 @@ function createCoordinatorWithSpotify() {
   return { coordinator, spotify, store };
 }
 
-test('assertReady allows headless startup without an active Spotify player or configured playlist', async () => {
-  const spotify = new FakeSpotify();
+test('assertReady allows headless startup without an active Invidious player or configured playlist', async () => {
+  const spotify = new FakeInvidious();
   spotify.current = null;
   const store = new QueueStore(new MemoryStorage());
   const coordinator = new PlaybackCoordinator({
@@ -96,8 +96,8 @@ test('assertReady allows headless startup without an active Spotify player or co
 });
 
 test('assertReady treats a 403 player-state response as idle only when no Connect device is active', async () => {
-  const { coordinator, spotify } = createCoordinatorWithSpotify();
-  const error = new Error('Spotify API /me/player failed (HTTP 403): no active player');
+  const { coordinator, spotify } = createCoordinatorWithInvidious();
+  const error = new Error('Invidious API /me/player failed (HTTP 403): no active player');
   error.status = 403;
   spotify.getPlaybackState = async () => { throw error; };
   spotify.getDevices = async () => [{ id: deviceId, is_active: false }];
@@ -111,7 +111,7 @@ test('assertReady treats a 403 player-state response as idle only when no Connec
 });
 
 test('assertReady requires an active player and a loaded playlist', async () => {
-  const { coordinator, spotify } = createCoordinatorWithSpotify();
+  const { coordinator, spotify } = createCoordinatorWithInvidious();
   const ready = await coordinator.assertReady();
   assert.deepEqual(ready, {
     deviceId,
@@ -134,7 +134,7 @@ test('assertReady requires an active player and a loaded playlist', async () => 
 
 function createCoordinator(options = {}) {
   const { autoAdvanceToNextTrack = true, ...coordinatorOptions } = options;
-  const spotify = new FakeSpotify();
+  const spotify = new FakeInvidious();
   const store = new QueueStore(new MemoryStorage());
   const timers = { setInterval: () => 1, clearInterval: () => {} };
   const logger = { info() {}, warn() {}, error() {} };
@@ -185,7 +185,7 @@ const request = (id, track, requester = 'viewer') => ({
 });
 
 test('discovers the broadcaster active playlist when no playlist is configured', async () => {
-  const spotify = new FakeSpotify();
+  const spotify = new FakeInvidious();
   const store = new QueueStore(new MemoryStorage());
   const coordinator = new PlaybackCoordinator({
     spotify, store, playlistUri: '', playlistId: '',
@@ -217,7 +217,7 @@ test('waits for the current playlist track to finish before starting the request
   assert.equal(spotify.current.item.uri, originalTrack.uri);
   assert.equal(spotify.current.context.uri, playlistUri);
 
-  // Spotify naturally advances to the saved next playlist item.
+  // Invidious naturally advances to the saved next playlist item.
   spotify.current = {
     ...spotify.current,
     item: tracks[1],
@@ -314,7 +314,7 @@ test('restores the playlist URI captured in the snapshot even if the coordinator
   assert.equal(store.get().snapshot, null);
 });
 
-test('restores the playlist after skipping a request that Spotify played through an ISRC relink', async () => {
+test('restores the playlist after skipping a request that Invidious played through an ISRC relink', async () => {
   const { spotify, store, coordinator } = createCoordinator();
   const requestedUri = 'spotify:track:requested-track-id';
   const playableUri = 'spotify:track:market-playable-track-id';
@@ -392,7 +392,7 @@ test('keeps a viewer request distinct when its URI matches the saved playlist co
   await coordinator.enqueue(request('request-after', { ...tracks[3], name: 'Y' }));
   coordinator.started = true;
 
-  // Spotify may retain playlist context even while the same recording is
+  // Invidious may retain playlist context even while the same recording is
   // playing as a direct viewer request. The active request identity wins
   // until its observed progress establishes natural completion.
   spotify.current.context = { type: 'playlist', uri: playlistUri };
@@ -412,7 +412,7 @@ test('keeps a viewer request distinct when its URI matches the saved playlist co
   assert.deepEqual(spotify.played.map(item => item.uri), [tracks[1].uri, tracks[3].uri]);
 });
 
-test('serializes a second redemption behind Spotify confirmation of the active request', async () => {
+test('serializes a second redemption behind Invidious confirmation of the active request', async () => {
   const { spotify, store, coordinator } = createCoordinator();
   let releaseConfirmation;
   let playStarted;
@@ -460,7 +460,7 @@ test('serializes a second redemption behind Spotify confirmation of the active r
   assert.deepEqual(spotify.played.map(item => item.uri), [tracks[2].uri]);
 });
 
-test('captures the playlist continuation when the current Spotify URI is not in the playlist response', async () => {
+test('captures the playlist continuation when the current Invidious URI is not in the playlist response', async () => {
   const { spotify, store, coordinator } = createCoordinator();
   spotify.current.item = { uri: 'spotify:track:spotify-relinked-current', duration_ms: 180000 };
   spotify.getQueue = async () => tracks.slice(1);
@@ -509,14 +509,14 @@ test('still refuses repeat mode even when shuffle-aware position resolution is a
 
   await assert.rejects(
     coordinator.enqueue(request('repeat-enabled-request', { ...tracks[2], name: 'X' })),
-    /Turn Spotify repeat off/
+    /Turn Invidious repeat off/
   );
   assert.equal(spotify.played.length, 0);
   assert.equal(store.get().active, null);
   assert.equal(store.get().pending[0].id, 'repeat-enabled-request');
 });
 
-test('keeps the original next-track offset when Spotify advances before pending requests finish', async () => {
+test('keeps the original next-track offset when Invidious advances before pending requests finish', async () => {
   const { spotify, store, coordinator } = createCoordinator();
   await coordinator.enqueue(request('request-1', { ...tracks[2], name: 'X' }));
   await coordinator.enqueue(request('request-2', { ...tracks[3], name: 'Y' }));
@@ -588,7 +588,7 @@ test('refuses to interrupt a playlist when a manual queue entry precedes its nex
   assert.equal(store.get().pending[0].id, 'request-1');
 });
 
-test('waits for delayed Spotify playback-state updates after play is accepted', async () => {
+test('waits for delayed Invidious playback-state updates after play is accepted', async () => {
   const { spotify, coordinator } = createCoordinator({
     playbackConfirmationTimeoutMs: 2000,
     playbackConfirmationPollMs: 100
@@ -613,7 +613,7 @@ test('waits for delayed Spotify playback-state updates after play is accepted', 
 });
 
 
-test('does not confirm a matching Spotify track until playback is actually running', async () => {
+test('does not confirm a matching Invidious track until playback is actually running', async () => {
   const { coordinator } = createCoordinator({
     playbackConfirmationTimeoutMs: 2000,
     playbackConfirmationPollMs: 100
@@ -634,10 +634,10 @@ test('does not confirm a matching Spotify track until playback is actually runni
   const confirmed = await coordinator.waitForTrack(tracks[2].uri, deviceId);
 
   assert.equal(confirmed.is_playing, true);
-  assert.ok(reads > 3, 'confirmation must wait until Spotify reports active playback');
+  assert.ok(reads > 3, 'confirmation must wait until Invidious reports active playback');
 });
 
-test('confirms Spotify-relinked playback using the original linked_from URI', async () => {
+test('confirms Invidious-relinked playback using the original linked_from URI', async () => {
   const { spotify, coordinator } = createCoordinator();
   const requestedUri = tracks[2].uri;
   spotify.current = {
@@ -657,7 +657,7 @@ test('confirms Spotify-relinked playback using the original linked_from URI', as
   assert.equal(confirmed.item.linked_from.uri, requestedUri);
 });
 
-test('confirms a relinked Spotify playback URI using matching ISRC when linked_from is absent', async () => {
+test('confirms a relinked Invidious playback URI using matching ISRC when linked_from is absent', async () => {
   const { coordinator } = createCoordinator();
   const requestedIsrc = 'USRC17607839';
   const requestedUri = 'spotify:track:requested-track-id';
@@ -704,7 +704,7 @@ test('keeps waiting through transient playback-state API errors', async () => {
   let reads = 0;
   coordinator.spotify.getPlaybackState = async () => {
     reads += 1;
-    if (reads <= 2) throw new Error('temporary Spotify player-state outage');
+    if (reads <= 2) throw new Error('temporary Invidious player-state outage');
     if (reads <= 5) return null;
     return { ...previous, item: tracks[2], is_playing: true, progress_ms: 0 };
   };
@@ -715,7 +715,7 @@ test('keeps waiting through transient playback-state API errors', async () => {
   assert.ok(reads > 5);
 });
 
-test('hands off instead of retrying when Spotify play cannot be confirmed', async () => {
+test('hands off instead of retrying when Invidious play cannot be confirmed', async () => {
   const { spotify, store, coordinator } = createCoordinator({
     playbackConfirmationTimeoutMs: 1000,
     playbackConfirmationPollMs: 100
@@ -745,9 +745,9 @@ test('does not replay a request when an EventSub redemption is delivered twice',
 });
 
 
-test('recovers an active request after reload when Spotify still plays that request', async () => {
+test('recovers an active request after reload when Invidious still plays that request', async () => {
   const storage = new MemoryStorage();
-  const spotify = new FakeSpotify();
+  const spotify = new FakeInvidious();
   const firstStore = new QueueStore(storage);
   const firstCoordinator = new PlaybackCoordinator({
     spotify, store: firstStore, playlistUri, playlistId: 'playlist1',
@@ -779,9 +779,9 @@ test('recovers an active request after reload when Spotify still plays that requ
   reloadedCoordinator.stop();
 });
 
-test('recovers by advancing to the next viewer request if Spotify already resumed the saved playlist track', async () => {
+test('recovers by advancing to the next viewer request if Invidious already resumed the saved playlist track', async () => {
   const storage = new MemoryStorage();
-  const spotify = new FakeSpotify();
+  const spotify = new FakeInvidious();
   const firstStore = new QueueStore(storage);
   const firstCoordinator = new PlaybackCoordinator({
     spotify, store: firstStore, playlistUri, playlistId: 'playlist1',
@@ -832,7 +832,7 @@ test('recovers by advancing to the next viewer request if Spotify already resume
 
 test('hands off an active request with no persisted playlist snapshot after reload', async () => {
   const storage = new MemoryStorage();
-  const spotify = new FakeSpotify();
+  const spotify = new FakeInvidious();
   const store = new QueueStore(storage);
   store.update(state => {
     state.active = { ...request('missing-snapshot', tracks[2]), lastProgressMs: 0, startedAt: Date.now() };
@@ -856,10 +856,10 @@ test('hands off an active request with no persisted playlist snapshot after relo
   coordinator.stop();
 });
 
-test('hands off without replay when reload finds an unrelated Spotify track or device', async () => {
+test('hands off without replay when reload finds an unrelated Invidious track or device', async () => {
   for (const changedDevice of [false, true]) {
     const storage = new MemoryStorage();
-    const spotify = new FakeSpotify();
+    const spotify = new FakeInvidious();
     const store = new QueueStore(storage);
     store.update(state => {
       state.active = { ...request('manual-change-' + changedDevice, tracks[2]), lastProgressMs: 0, startedAt: Date.now() };
@@ -899,7 +899,7 @@ test('hands off without replay when reload finds an unrelated Spotify track or d
   }
 });
 
-test('restores a playlist track when Spotify reports its market-relinked playable URI', async () => {
+test('restores a playlist track when Invidious reports its market-relinked playable URI', async () => {
   const { spotify, store, coordinator } = createCoordinator();
   const expectedUri = tracks[1].uri;
   const playableUri = 'spotify:track:market-relinked-playlist-track';
@@ -956,7 +956,7 @@ test('confirms playlist restoration by its following queue item when the restore
   ];
   spotify.getTrack = async uri => {
     if (uri === playableUri) {
-      const error = new Error('Spotify track metadata is unavailable in this market.');
+      const error = new Error('Invidious track metadata is unavailable in this market.');
       error.status = 404;
       throw error;
     }
@@ -991,7 +991,7 @@ test('confirms playlist restoration by its following queue item when the restore
 });
 
 
-test('matches the active playlist by Spotify ID when its context is reported as a web URL', async () => {
+test('matches the active playlist by Invidious ID when its context is reported as a web URL', async () => {
   const { spotify, store, coordinator } = createCoordinator({ autoAdvanceToNextTrack: false });
   const playlistUrl = 'https://open.spotify.com/playlist/playlist1?si=live-session';
   spotify.current.context.uri = playlistUrl;
@@ -1030,7 +1030,7 @@ test('restores any playing track in the same playlist when shuffle selects a dif
   spotify.current.shuffle_state = true;
   spotify.playPlaylistAt = async (uri, offset, targetDevice) => {
     spotify.restored.push({ uri, offset, targetDevice });
-    // Spotify shuffle is free to resume a different item from the same playlist.
+    // Invidious shuffle is free to resume a different item from the same playlist.
     spotify.current = {
       device: { id: targetDevice },
       context: { type: 'playlist', uri },
